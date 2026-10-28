@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lite</title>
+<style>
+:root{--bg:#f6f1e7;--fg:#2b2620;--mu:#8a7f70;--ac:#7a4b2a;--bd:#d9cfbd}
+@media(prefers-color-scheme:dark){:root{--bg:#1c1a17;--fg:#e8e0d0;--mu:#8f867a;--ac:#c58b5a;--bd:#3a352e}}
+body{margin:0;background:var(--bg);color:var(--fg);font:18px/1.55 Georgia,serif}
+main{max-width:42rem;margin:0 auto;padding:1rem 1rem 9rem}
+.me{color:var(--ac);font-style:italic;margin:1.4rem 0 .3rem}
+.tx{white-space:pre-wrap}
+form{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--bd);padding:.6rem}
+form div{max-width:42rem;margin:0 auto;display:flex;gap:.5rem}
+textarea{flex:1;font:inherit;background:transparent;color:inherit;border:1px solid var(--bd);border-radius:6px;padding:.5rem;resize:none}
+button{font:inherit;background:var(--ac);color:var(--bg);border:0;border-radius:6px;padding:0 1rem}
+button:disabled{opacity:.5}
+</style></head><body>
+<main id="log"></main>
+<form id="f"><div><textarea id="t" rows="2" placeholder="Що ви робите чи кажете…" autofocus></textarea><button id="b">▶</button></div></form>
+<script>
+const log=document.getElementById('log'),t=document.getElementById('t'),b=document.getElementById('b');
+function add(a,x){const m=document.createElement('div');m.className='me';m.textContent=a;const p=document.createElement('div');p.className='tx';p.textContent=x||'';log.append(m,p);return p}
+async function load(){const h=await (await fetch('/api/history')).json();h.forEach(r=>add('— '+r.action,r.text));window.scrollTo(0,document.body.scrollHeight)}
+async function send(){const x=t.value.trim();if(!x)return;t.value='';b.disabled=true;const p=add('— '+x,'…');
+ const r=await fetch('/api/turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:x})});
+ if(!r.ok){p.textContent='['+(await r.text())+']';b.disabled=false;return}
+ const rd=r.body.getReader(),dc=new TextDecoder();p.textContent='';
+ for(;;){const {done,value}=await rd.read();if(done)break;p.textContent+=dc.decode(value,{stream:true});window.scrollTo(0,document.body.scrollHeight)}
+ b.disabled=false;t.focus()}
+document.getElementById('f').addEventListener('submit',e=>{e.preventDefault();send()});
+t.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}});
+load();
+</script></body></html>

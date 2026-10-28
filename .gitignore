@@ -16,3 +16,4 @@ experiments/*/results/
 /campaigns
 .claude/worktrees/
 .superpowers/
+/lite/sessions
