@@ -1,5 +1,5 @@
-"""Lite harness: one narrator call per turn, one small decision call before it, one recorder call
-after it. Memory is a plain list of records written by the recorder and retrieved by search; the
+"""Lite harness: one small decision call, then one narrator call, per turn. The decision call also
+writes the records of the previous passage. Memory is a plain list of records written by the recorder and retrieved by search; the
 last turns are kept verbatim. Nothing is scripted: the start is the player's first message."""
 from __future__ import annotations
 
@@ -16,6 +16,8 @@ HERE = Path(__file__).parent
 RECENT_TURNS = 6
 RECORDS_FOUND = 8
 RECORDS_LATEST = 3
+DECIDER_TURNS = 2          # the decision call sees only the last two turns
+CARD_FOR_DECIDER = 900     # and the start of the character card
 
 DECIDER_SYSTEM = (
     "You are the decision module of a role-playing game engine. Judge the player's action and say "
@@ -25,9 +27,13 @@ DECIDER_FORMAT = (
     '"speaking": [names of the non-player characters who speak or act this turn], '
     '"present": [names of everyone present after this turn], '
     '"world": "what happens around or off-screen that matters now, or empty", '
-    '"time": "when it is now, e.g. morning of day 1"}. '
+    '"time": "when it is now, e.g. morning of day 1", '
+    '"records": [{"text": "one fact", "present": [names who saw or heard it], "place": "where"}]}. '
     '"none" means the action is plain talk or movement with nothing at stake. '
-    '"p" is the probability that the action succeeds as the player intended.')
+    '"p" is the probability that the action succeeds as the player intended. '
+    '"records" are the facts that happened in the PREVIOUS passage and the previous action shown '
+    'below (short plain Ukrainian sentences, at most 8, including what people said that matters: '
+    'who told whom what); leave it empty if there is no previous passage.')
 RECORDER_SYSTEM = (
     "You are the memory module of a role-playing game engine. From the passage below, write the "
     "facts that happened, one short plain sentence each, in Ukrainian. Answer with one JSON object only.")
@@ -180,12 +186,17 @@ class Lite:
         style = Path(HERE.parent / "worlds/witcher/style.md")
         self.style = style.read_text(encoding="utf-8") if style.exists() else ""
         self.busy = threading.Lock()
+        self.stats = {"decide": 0.0, "narrate": 0.0, "turns": 0}  # USD by step
+
+    def _spent(self) -> float:
+        sp = getattr(self.provider, "spend", None)
+        return float(getattr(sp, "total", 0.0) or 0.0)
 
     # -- prompts ------------------------------------------------------------------------------
-    def _context(self, action: str) -> tuple[str, str]:
+    def _context(self, action: str, recent_n: int = RECENT_TURNS) -> tuple[str, str]:
         present = self.store.get_meta("present", [])
         notes = self.store.find(action, present)
-        recent = self.store.turns(RECENT_TURNS)
+        recent = self.store.turns(recent_n)
         recent_text = "\n\n".join(f"[Player] {a}\n[Narrator] {t}" for _, a, t in recent if t or a)
         now = self.store.get_meta("time", "")
         parts = []
@@ -198,17 +209,31 @@ class Lite:
         return "\n\n".join(parts), recent_text
 
     def decide(self, action: str) -> dict:
-        ctx, _ = self._context(action)
-        user = f"Player character:\n{self.card}\n\n{ctx}\n\nPlayer's action:\n{action}\n\n{DECIDER_FORMAT}"
+        """One small call: the judgment of the action, who acts, who is present, and the records of
+        the previous passage (so the record needs no call of its own)."""
+        ctx, _ = self._context(action, DECIDER_TURNS)
+        prev = [t for t in self.store.turns(1) if t[2] and t[0] != self.store.get_meta("recorded_turn")]
+        prev_text = (f"\n\nPrevious action and passage (write its records):\n[Player] {prev[0][1]}\n"
+                     f"[Narrator] {prev[0][2]}") if prev else ""
+        user = (f"Player character:\n{self.card[:CARD_FOR_DECIDER]}\n\n{ctx}{prev_text}\n\n"
+                f"Player's action:\n{action}\n\n{DECIDER_FORMAT}")
+        before = self._spent()
         try:
             raw = self.provider.complete(self.models["decider"], [
                 {"role": "system", "content": DECIDER_SYSTEM}, {"role": "user", "content": user}])
         except Exception:  # a failed judgment must not stop the story
             return {"outcome": "none"}
-        return _json(raw) or {"outcome": "none"}
+        finally:
+            self.stats["decide"] += self._spent() - before
+        data = _json(raw) or {"outcome": "none"}
+        recs = data.get("records")
+        if prev and isinstance(recs, list):
+            self.store.add_records(prev[0][0], [r for r in recs if isinstance(r, dict)][:8])
+            self.store.set_meta("recorded_turn", prev[0][0])
+        return data
 
     def turn(self, action: str) -> Iterator[str]:
-        """Yields the narration as it streams. The recorder runs after the last chunk."""
+        """Yields the narration as it streams."""
         with self.busy:
             judgment = self.decide(action)
             ctx, _ = self._context(action)
@@ -219,29 +244,19 @@ class Lite:
                     "Write the next passage in Ukrainian.")
             turn_id = self.store.add_turn(action, verdict, str(judgment.get("time") or ""))
             chunks: list[str] = []
+            before = self._spent()
             for c in self.provider.stream(self.models["narrator"], [
                     {"role": "system", "content": system}, {"role": "user", "content": user}]):
                 chunks.append(c)
                 yield c
             text = "".join(chunks).strip()
+            self.stats["narrate"] += self._spent() - before
+            self.stats["turns"] += 1
             self.store.set_text(turn_id, text)
             if judgment.get("present"):
                 self.store.set_meta("present", [str(x) for x in judgment["present"]])
             if judgment.get("time"):
                 self.store.set_meta("time", str(judgment["time"]))
-            self.record(turn_id, action, text)
-
-    def record(self, turn_id: int, action: str, text: str) -> None:
-        user = f"Player's action:\n{action}\n\nPassage:\n{text}\n\n{RECORDER_FORMAT}"
-        try:
-            raw = self.provider.complete(self.models["recorder"], [
-                {"role": "system", "content": RECORDER_SYSTEM}, {"role": "user", "content": user}])
-        except Exception:
-            return
-        data = _json(raw) or {}
-        recs = data.get("records")
-        if isinstance(recs, list):
-            self.store.add_records(turn_id, [r for r in recs if isinstance(r, dict)][:8])
 
     def history(self) -> list[dict]:
         return [{"action": a, "text": t} for _, a, t in self.store.turns() if a or t]

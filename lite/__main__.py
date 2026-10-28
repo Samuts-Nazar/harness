@@ -12,8 +12,7 @@ import uvicorn
 from .core import Lite, character_card
 from .server import create_app
 
-HOSTED = {"decider": "deepseek/deepseek-v4.1-flash-1017", "narrator": "xiaomi/mimo-v2.6-pro",
-          "recorder": "deepseek/deepseek-v4.1-flash-1017"}
+HOSTED = {"decider": "deepseek/deepseek-v4.1-flash-1017", "narrator": "xiaomi/mimo-v2.6-pro"}
 
 
 def main() -> None:

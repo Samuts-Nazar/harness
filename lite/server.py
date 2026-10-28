@@ -20,6 +20,9 @@ def create_app(lite: Lite) -> Starlette:
     async def history(_: Request):
         return JSONResponse(lite.history())
 
+    async def cost(_: Request):
+        return JSONResponse(lite.stats)
+
     async def turn(request: Request):
         text = ((await request.json()).get("text") or "").strip()
         if not text:
@@ -34,5 +37,5 @@ def create_app(lite: Lite) -> Starlette:
                 yield f"\n\n[помилка: {e}]"
         return StreamingResponse(gen(), media_type="text/plain; charset=utf-8")
 
-    return Starlette(routes=[Route("/", index), Route("/api/history", history),
+    return Starlette(routes=[Route("/", index), Route("/api/history", history), Route("/api/cost", cost),
                              Route("/api/turn", turn, methods=["POST"])])

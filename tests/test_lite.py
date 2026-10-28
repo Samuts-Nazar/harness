@@ -28,10 +28,9 @@ class Fake:
     def complete(self, model, messages):
         self.calls.append((model, messages))
         user = messages[-1]["content"]
-        if "decision module" in messages[0]["content"]:
-            return json.dumps({"outcome": "works", "p": 0.9, "reason": "easy", "speaking": ["Йеннефер"],
-                               "present": ["Йеннефер"], "world": "", "time": "ранок першого дня"})
-        return json.dumps({"records": [{"text": "Йеннефер вдарила п'ятами коня.",
+        return json.dumps({"outcome": "works", "p": 0.9, "reason": "easy", "speaking": ["Йеннефер"],
+                           "present": ["Йеннефер"], "world": "", "time": "ранок першого дня",
+                           "records": [{"text": "Йеннефер вдарила п'ятами коня.",
                                         "present": ["Йеннефер"], "place": "дорога"}]})
 
     def stream(self, model, messages):
@@ -42,7 +41,7 @@ class Fake:
 
 def make(tmp_path, tmp_card):
     p = Fake()
-    models = {"decider": "d", "narrator": "n", "recorder": "r"}
+    models = {"decider": "d", "narrator": "n"}
     return Lite(tmp_path / "s", character_card(tmp_card), p, models), p
 
 
@@ -58,12 +57,13 @@ def test_turn_streams_records_and_retrieves(tmp_path):
     lite, prov = make(tmp_path, f)
     out = "".join(lite.turn("Падаю на дорогу перед конем жінки."))
     assert out == "Жінка витягла повід."
-    assert [m for m, _ in prov.calls] == ["d", "n", "r"]          # decide, narrate, record
+    assert [m for m, _ in prov.calls] == ["d", "n"]               # decide, narrate: two calls a turn
+    assert lite.store.find("конем", []) == []                    # nothing is recorded before turn 2
     assert lite.store.get_meta("present") == ["Йеннефер"]
     assert lite.history()[0]["text"] == out
-    assert lite.store.find("що зробила Йеннефер з конем", ["Йеннефер"])  # the record is found
-    # the second turn sees the record and the first turn in its prompt
+    # the second turn records the first passage, sees it in its prompt, and finds the record later
     "".join(lite.turn("Дивлюсь на неї."))
+    assert lite.store.find("що зробила Йеннефер з конем", ["Йеннефер"])
     narrate_user = [m for model, m in prov.calls if model == "n"][-1][-1]["content"]
     assert "Йеннефер вдарила п'ятами коня" in narrate_user and "Падаю на дорогу" in narrate_user
 
