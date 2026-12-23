@@ -2386,6 +2386,8 @@ class Engine:
         """Acts of NPCs toward the player (attack, theft, arrest) are judged like the player's
         own: the world decides, then one short paragraph narrates only that. The director has
         already listed the acts, so this is the step after the first narration."""
+        if self.ended:  # the attempt itself killed him: nothing more happens to him
+            return []
         acts = [("", a) for a in launch.out.actions]
         names = self._name_words
         acts += [(u.payload["speaker"], b) for u in result.utterances
@@ -2411,6 +2413,8 @@ class Engine:
                 result.narration = result.narration + "\n\n" + para
                 if on_narration is not None:
                     on_narration(para)
+            if o2.died:  # the later acts find nobody to act on
+                break
         return done
 
     def _resolution_paragraph(self, o: Outcome) -> str:

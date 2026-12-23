@@ -3,7 +3,7 @@ import pytest
 
 from harness.judge import FakeJudge
 from harness.models import ACTION as ACTION_EVENT, INTERRUPTION, PLAYER, SCENE_ENTRY, UTTERANCE, Scene
-from harness.outcome import CHARACTER_DEATH, CampaignEnded
+from harness.outcome import CHARACTER_DEATH, OUTCOME, CampaignEnded
 from harness.pipeline import Engine, ExtractionRejected, InterruptionError
 from harness.player_input import split_input
 from harness.providers import FakeProvider, ProviderError
@@ -337,3 +337,35 @@ def test_last_resort_narration_still_does_not_act_for_the_player():
                          judge=FakeJudge({"player_act": True}))
     res = eng.turn("hello", speakers=[])
     assert "кладеш" not in res.narration and "Дощ стукає." in res.narration
+
+
+# -- nothing is judged against a dead character ------------------------------------------------
+def _killers(died_already):
+    from harness.judge import default_fake_judge
+
+    judge = default_fake_judge()
+    yes = lambda q, s: True  # noqa: E731
+    def verdict(q, state):  # the player's own attempt fails; acts against them succeed
+        return "works" if any(str(x).startswith("The act (") for x in state) else "fails"
+
+    judge.rules.update({"outcome_attempt": died_already, "character_death": yes,
+                        "npc_act_against_player": yes, "outcome_verdict": verdict})
+    return judge
+
+
+@pytest.mark.parametrize("died_already", [False, True])
+def test_after_the_character_dies_no_further_act_is_resolved(died_already):
+    eng, _ = make_engine({"narrator": [narr("N.", ["A man stabs.", "A woman stabs."]),
+                                       "He falls.", "He falls again.", "And again."],
+                          "extractor": [diff()]},
+                         judge=_killers(died_already), outcomes=True)
+    eng.turn("I jump", speakers=[])
+    assert len(eng.log.active([CHARACTER_DEATH])) == 1
+    assert len(eng.log.active([OUTCOME])) == 1
+
+
+def test_an_act_by_nobody_in_particular_is_recorded_without_a_stray_colon():
+    eng, _ = make_engine({"narrator": [narr("N.", ["A man stabs."]), "He falls."],
+                          "extractor": [diff()]}, judge=_killers(False), outcomes=True)
+    eng.turn("I jump", speakers=[])
+    assert eng.log.active([OUTCOME])[0].payload["text"] == "A man stabs."

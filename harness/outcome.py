@@ -195,7 +195,7 @@ class OutcomeJudge:
             reason = str(g2["reason"].answer)
             died = bool(g2["death"].answer) and verdict != FAILS
             out.append(Outcome(verdict, reason if reason in REASONS else "circumstance", died,
-                               actor, f"{who}: {text}"))
+                               actor, f"{who}: {text}" if who else text))
         return out
 
 
