@@ -117,3 +117,18 @@ def test_a_handover_rolled_back_puts_the_full_bag_back():
     eng.rollback(evs["narration"].id)
     assert _held(eng, "bard") == {}
     assert _held(eng, PLAYER) == {"bag": "item:bag", "pouch": "item:pouch-2", "coin": "item:coin"}
+
+
+def test_a_handover_written_as_add_then_remove_is_the_same_handover():
+    eng = _packed()
+    _commit(eng, _op("bard", "add", "bag", "narration"),
+            _op(PLAYER, "remove", "bag", "narration"))
+    assert _held(eng, PLAYER) == {}
+    assert _held(eng, "bard") == {"bag": "item:bag", "pouch": "item:pouch-2", "coin": "item:coin"}
+
+
+def test_a_thing_got_and_used_up_in_one_turn_is_gone():
+    eng = _engine()
+    _commit(eng, _op(PLAYER, "add", "bread", "narration"),
+            _op(PLAYER, "remove", "bread", "narration"))
+    assert _held(eng, PLAYER) == {}

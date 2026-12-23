@@ -127,7 +127,7 @@ def validate_diff(
     out_changes: list[StateChange] = []
     dropped: list[dict[str, Any]] = []
     gone: dict[str, list[Element]] = {}  # item text -> an item this diff removed, and its contents
-    for i, c in enumerate(changes):
+    for i, c in enumerate(_removal_first(changes)):
         where = f"state_changes[{i}]"
         try:
             change = _parse_change(c, where, who, sources)
@@ -168,6 +168,25 @@ def validate_diff(
             apply(sim, one)
             out_changes.append(one)
     return Diff(drafts, out_changes, dropped)
+
+
+def _removal_first(changes: list[Any]) -> list[Any]:
+    """A handover may be written as "B has it" and then "A no longer has it": put the removal
+    first, so that both orders mean the same thing changing hands."""
+    out = list(changes)
+
+    def of(c: Any, op: str) -> str:
+        return (items._norm(c["item"]) if isinstance(c, dict) and c.get("op") == op
+                and isinstance(c.get("item"), str) else "")
+
+    for i, add in enumerate(changes):
+        name = of(add, "add")
+        for c in changes[i + 1:]:
+            if name and of(c, "remove") == name and c.get("character") != add.get("character"):
+                out = [x for x in out if x is not c]
+                out.insert(next(k for k, x in enumerate(out) if x is add), c)
+                break
+    return out
 
 
 def _parse_change(c: Any, where: str, who: set[str], sources: Collection[str]) -> StateChange:
