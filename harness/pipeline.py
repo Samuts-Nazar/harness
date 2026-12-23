@@ -18,7 +18,7 @@ from .agents import AgentRegistry, Intents, OffscreenUpdater, StubOffscreenUpdat
 from .attitudes import Attitudes, Notices
 from .belief import BeliefFn, neutral_belief
 from .context import PLAYER_CHARACTER_RULE, ContextBuilder, NpcView
-from .db import connect
+from .db import check_saved, connect
 from .decisions import DecisionCount, count_since
 from .director import (
     EXCHANGE_HEADER, NOBODY, PLAYER_FLOOR, decide_first_step, decide_next, decide_speakers,
@@ -3173,12 +3173,10 @@ class Engine:
         d = cls.campaign_path(name, root)
         if not (d / "campaign.db").exists():
             raise FileNotFoundError(f"no campaign {name!r} in {root}")
+        check_saved(d / "campaign.db")
         conn = connect(str(d / "campaign.db"), check_same_thread=False)
         meta = {r["key"]: json.loads(r["value"])
                 for r in conn.execute("SELECT key, value FROM campaign_meta")}
-        if "scene" not in meta or "profiles" not in meta:
-            conn.close()
-            raise ValueError(f"campaign {name!r} has no saved setup")
         sc = meta["scene"]
         scene = Scene(sc["location"], tuple(sc["present"]), sc["time"], tuple(sc["outside"]))
         profiles = [CharacterProfile(*p[:8], *([tuple(p[8])] if len(p) > 8 else []))

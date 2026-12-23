@@ -5,9 +5,11 @@ no network, no cost:  python -m app --local [--local-url URL] [--local-model NAM
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 
 import uvicorn
 
+from harness.db import UnreadableCampaign
 from harness.providers import LOCAL_URL
 
 from . import campaigns
@@ -67,9 +69,17 @@ def main(argv: list[str] | None = None) -> None:
         opener = lambda new: open_campaign(stack, root=root, new=new)  # noqa: E731
     from . import newgame
     # a campaign started from a game package ("Нова гра з файлу") continues as such after a restart
-    game = Game(newgame.opener(stack, root=root, fallback=opener, canon_db=a.canon), pace=a.pace,
-                open_package=lambda pkg: newgame.open_package(stack, pkg, root=root,
-                                                              canon_db=a.canon))
+    try:
+        game = Game(newgame.opener(stack, root=root, fallback=opener, canon_db=a.canon),
+                    pace=a.pace,
+                    open_package=lambda pkg: newgame.open_package(stack, pkg, root=root,
+                                                                  canon_db=a.canon))
+    except UnreadableCampaign as e:
+        raise SystemExit(
+            f"Збережену гру не вдалося відкрити: файл пошкоджений або неповний.\n  {e}\n"
+            "Файл не змінено. Поверніть його з резервної копії або почніть нову гру: заберіть "
+            f"{Path(root) / 'current.txt'} (стара гра лишиться у своїй теці) чи вкажіть іншу "
+            "теку через --campaigns.") from None
     label = ("LIVE (spends money, cap $%.2f)" % a.budget if a.live else
              f"LOCAL ({a.local_model} at {a.local_url})" if a.local else "offline fake")
     print(f"[mode: {label}]")

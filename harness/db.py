@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sqlite3
+from pathlib import Path
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS events (
@@ -71,3 +72,25 @@ def connect(path: str = ":memory:", *, check_same_thread: bool = True) -> sqlite
         conn.execute("PRAGMA synchronous = NORMAL")
     conn.executescript(SCHEMA)
     return conn
+
+
+class UnreadableCampaign(ValueError):
+    """A saved campaign's file cannot be used (damaged, cut short, or never finished)."""
+
+
+def check_saved(path: Path) -> None:
+    """Raise UnreadableCampaign when the file is not a whole campaign. Read-only: opening it for
+    play would already write to it."""
+    try:
+        conn = sqlite3.connect(path.absolute().as_uri() + "?mode=ro", uri=True)
+        try:
+            why = conn.execute("PRAGMA quick_check(1)").fetchone()[0]
+            keys = {r[0] for r in conn.execute("SELECT key FROM campaign_meta")}
+        finally:
+            conn.close()
+    except sqlite3.DatabaseError as e:
+        raise UnreadableCampaign(f"{path}: {e}") from e
+    if why != "ok":
+        raise UnreadableCampaign(f"{path}: {why}")
+    if not {"scene", "profiles"} <= keys:
+        raise UnreadableCampaign(f"{path}: no saved setup")

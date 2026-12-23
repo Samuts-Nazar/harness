@@ -7,6 +7,7 @@ import time
 import pytest
 from starlette.testclient import TestClient
 
+from app import __main__ as app_main
 from app.server import create_app
 from app.stacks import FACTS, FakeUk, fake_stack
 from app.tests.test_app import _no_local_character_file, make  # noqa: F401 - autouse fixture
@@ -128,3 +129,39 @@ def test_stopping_the_server_during_a_reply_keeps_what_was_told(tmp_path):
     again = make(root=tmp_path)
     assert [(t["kind"], t["text"]) for t in again.transcript] == told
     assert FACTS[0] in _records(again.eng)
+
+
+# -- a damaged saved game -------------------------------------------------------------------------
+def _garbage(db):
+    db.write_bytes(b"\x07not a database" * 400)
+
+
+def _broken_pages(db):
+    raw = bytearray(db.read_bytes())
+    raw[8192:8192 + 6 * 4096] = b"\xa5" * (6 * 4096)
+    db.write_bytes(raw)
+
+
+def _cut_short(db):
+    db.write_bytes(db.read_bytes()[:20000])
+
+
+def _emptied(db):
+    db.write_bytes(b"")
+
+
+@pytest.mark.parametrize("damage", [_garbage, _broken_pages, _cut_short, _emptied])
+def test_a_damaged_saved_game_is_named_and_left_as_it_is(tmp_path, monkeypatch, damage):
+    g = make(root=tmp_path)
+    _play(g)
+    g.close()
+    name = g.camp.name
+    db = tmp_path / name / "campaign.db"
+    damage(db)
+    before = db.read_bytes()
+    monkeypatch.setattr(app_main.uvicorn, "run", lambda *a, **k: None)
+    with pytest.raises(SystemExit) as stop:
+        app_main.main(["--campaign", "inn", "--campaigns", str(tmp_path)])
+    assert str(db) in str(stop.value) and "не змінено" in str(stop.value)
+    assert db.read_bytes() == before
+    assert (tmp_path / "current.txt").read_text() == name
