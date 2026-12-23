@@ -81,12 +81,20 @@ def context(engine: "Engine") -> Context:
     return Context(msgs[0]["content"], msgs[1]["content"], known)   # None = no name tracking, no masking
 
 
+def _unquote(s: str) -> str:
+    """The line without the quotes that wrap the whole of it; quotes inside stay in pairs."""
+    for a, b in (('"', '"'), ("«", "»"), ("“", "”")):
+        if len(s) > 1 and s[0] == a and s.find(b, 1) == len(s) - 1:
+            return s[1:-1].strip()
+    return s
+
+
 def parse(raw: str, n: int, avoid: Sequence[str] = ()) -> list[str]:
     """One option per line; bullets, numbers and quotes dropped; duplicates and avoided ones out."""
     skip = {a.strip().lower() for a in avoid}
     out: list[str] = []
     for line in raw.splitlines():
-        s = re.sub(r"^\s*(?:[-–—•*]\s+|\d+[.)]\s+)", "", line).strip().strip('"«»“”').strip()
+        s = _unquote(re.sub(r"^\s*(?:[-–—•*]\s+|\d+[.)]\s+)", "", line).strip())
         if not s or len(s) > LINE_MAX or s.lower() in skip or s in out:
             continue
         out.append(s)
