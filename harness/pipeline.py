@@ -2340,6 +2340,7 @@ class Engine:
             [PLAYER, npc],
             {"interrupted": npc, "after_words": n, "utterance_event": spoken_ev.id},
             notability=0.5,
+            cause_id=spoken_ev.id,  # a replaced line takes its interruption with it
         )
         self.facts.add_campaign(
             f"{self.ctx.name(PLAYER)} interrupted {self.ctx.name(npc)} after "
@@ -2353,7 +2354,7 @@ class Engine:
         )
         made = [ev]
         if sr.tail:
-            made.append(self.intents.set(npc, sr.tail_text, self.scene))
+            made.append(self.intents.set(npc, sr.tail_text, self.scene, cause_id=spoken_ev.id))
         return made
 
     def interrupt_retroactive(self, after_words: int) -> Event:
