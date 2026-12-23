@@ -21,3 +21,28 @@ def test_a_narration_written_again_by_the_check_keeps_its_own_event():
     again = [(e["kind"], e.get("event"), e["text"]) for e in open_game(root=g.root).transcript
              if e["kind"] == "narr"]
     assert again == page
+
+
+def test_a_cut_narration_stays_cut_after_a_failed_correction_and_a_reopen():
+    """The failed correction writes the narration again under a new number; how much of it the
+    player saw was kept under the old one."""
+    g, c, stack = make(narration=True)
+    real_stream = g._stream_narration
+
+    def three_words(text, spoken, stamp):
+        def stop():
+            stamp()
+            g.skip_narration = len(spoken) >= 2  # ✋ after the third word
+        real_stream(text, spoken, stop)
+
+    g._stream_narration = three_words
+    stack.judge.rules["director_next"] = "player"
+    g.start_turn("*Оглядаюся.*")
+    g.wait_idle(20)
+    narr = last(g, "narr")
+    assert g.transcript[-1]["kind"] == "narr" and len(narr["text"].split()) == 3
+    real, stack.provider.complete = stack.provider.complete, lambda m, ms: 1 / 0
+    assert c.post("/api/model_error", json={"event": narr["event"], "explanation": "ні"}).status_code == 502
+    stack.provider.complete = real
+    assert last(g, "narr")["text"] == narr["text"]
+    assert last(open_game(root=g.root), "narr")["text"] == narr["text"]

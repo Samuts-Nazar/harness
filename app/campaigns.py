@@ -315,7 +315,10 @@ class Campaign:
                 continue
             if e.type == NARRATION:
                 text = e.payload["text"]
-                cut = cuts.get(str(e.id))
+                shown = e  # a failed correction wrote it again: how much was seen is kept with the first
+                while str(shown.id) not in cuts and shown.payload.get("restored"):
+                    shown = self.engine.log.get(shown.payload["replaces"])
+                cut = cuts.get(str(shown.id))
                 if isinstance(cut, list) and len(cut) == 2 and cut[0] == _text_key(text):  # an id can be used again after a rollback
                     text = " ".join(text.split()[: cut[1]])
                     if not text:
