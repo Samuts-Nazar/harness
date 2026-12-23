@@ -34,7 +34,7 @@ from harness.glossary import Glossary
 from harness.knowledge import OWN_LIFE, OWN_LIFE_OTHER_WORLD
 from harness.state import StateChange
 from harness.models import ACTION, EQUIPMENT, INTERNAL, INVENTORY, PLAYER, CharacterProfile, Scene
-from harness.npcgen import NORTHERN, infer_sex, pick_name
+from harness.npcgen import NORTHERN, infer_sex, pick_name, taken_names
 from harness.pipeline import Engine
 from harness.world import pilot
 from harness.world.places import VIZIMA_EXTRA, Place, WorldMap, vizima
@@ -911,6 +911,13 @@ def _build_people(eng: Engine, people: list[dict[str, Any]]) -> tuple[list[str],
                 break
         if q.get("name"):
             spec = replace(spec, name=q["name"])
+            # the parser cannot know who a canon moment already brings with it
+            if _name_keys(q["name"])[0] in taken_names(eng.profiles.values()):
+                raise PackageError([Issue(
+                    f"start.who_is_here[{i}].name",
+                    f"Ім'я «{q['name']}» уже має людина з цього канонічного моменту.",
+                    "Дайте іншу людину або інше ім'я, або приберіть цей пункт: вона й так є "
+                    "в сцені.")])
         # never the name: what a stranger is called by is what is seen of them
         look = look or spec.occupation
         # a portrait person's age is the portrait's business: no generated age to contradict it

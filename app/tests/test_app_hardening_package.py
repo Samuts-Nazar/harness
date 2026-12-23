@@ -5,9 +5,11 @@ from __future__ import annotations
 import tempfile
 
 import pytest
+from starlette.testclient import TestClient
 
 from app import newgame
 from app.game import Game
+from app.server import create_app
 from app.stacks import fake_stack
 from app.tests.test_app import _no_local_character_file  # noqa: F401 - autouse fixture
 
@@ -65,3 +67,16 @@ def test_a_generated_name_never_takes_a_name_the_package_gives_later():
                                 root=tempfile.mkdtemp(prefix="harness-pkg-"), name="g1")
     names = [p.name for c, p in camp.engine.profiles.items() if c != "player"]
     assert names[1] == taken.split()[0] and names[0].split()[0] != names[1]
+
+
+def test_a_canon_persons_name_is_a_readable_problem_at_the_start():
+    """Known only when the canon moment is built: the player is told which field to change, in
+    Ukrainian, not the engine's English error."""
+    g = start(BASE)
+    g.open_package = lambda pkg: newgame.open_package(
+        fake_stack(), pkg, root=tempfile.mkdtemp(prefix="harness-pkg-"), canon_db=False)
+    cid = "vidmak_A_tavern"
+    text = BASE + f"start:\n  canon: {cid}\n  who_is_here:\n    - name: Фольтест\n      role: коваль\n"
+    r = TestClient(create_app(g)).post("/api/package/start", json={"text": text})
+    assert r.status_code == 400 and r.json()["errors"][0]["field"] == "start.who_is_here[1].name"
+    assert "Фольтест" in r.json()["errors"][0]["problem"]

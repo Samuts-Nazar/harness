@@ -123,6 +123,7 @@ def create_app(game: Game) -> Starlette:
         return JSONResponse({"ok": True, "summary": summary(pkg)})
 
     async def package_start(request: Request) -> JSONResponse:
+        from .newgame import PackageError
         pkg, errors = parse_package(await package_text(request))
         if errors:
             return JSONResponse({"ok": False, "errors": errors}, status_code=400)
@@ -130,6 +131,9 @@ def create_app(game: Game) -> Starlette:
             return JSONResponse({"error": "Нова гра з файлу тут недоступна."}, status_code=501)
         try:
             await run_in_threadpool(game.start_package, pkg)
+        except PackageError as e:  # a problem seen only while the world is built
+            return JSONResponse({"ok": False, "errors": [i.to_json() for i in e.issues]},
+                                status_code=400)
         except Busy:
             return JSONResponse({"error": "Хід триває. Дочекайтеся кінця ходу."}, status_code=409)
         except Exception as e:  # noqa: BLE001 - shown to the player; the old campaign stays
