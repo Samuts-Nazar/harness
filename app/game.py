@@ -991,7 +991,11 @@ class Game:
             pace = self.pace
             if pace:
                 time.sleep(pace)
-        self._emit("narr_end", cut=self.skip_narration)
+        with self.lock:
+            cut = self.skip_narration
+            if self.handle is None or not self.handle.requested:
+                self.skip_narration = False  # ✋ ends this passage, not the next one of the turn
+        self._emit("narr_end", cut=cut)
         self.phase = "thinking"
 
     def _decisions(self, turn: DecisionCount | None, where: str) -> dict[str, Any] | None:

@@ -79,3 +79,23 @@ def test_an_old_campaign_with_a_cut_narration_still_shows_what_was_seen():
     old.start_turn("Далі.")
     old.wait_idle()
     assert old.phase == "idle" and old.transcript[-1]["kind"] != "intro"
+
+
+def test_a_cut_ends_one_passage_not_the_next_one_of_the_turn(monkeypatch):
+    """✋ on the description, then somebody attacks him: how that ends is a new passage."""
+    g = make(pace=0.02)
+    real = g.eng.turn
+
+    def turn(text, **kw):
+        res = real(text, **kw)
+        assert kw["on_narration"]("Клинок падає на підлогу.") == 4
+        return res
+
+    monkeypatch.setattr(g.eng, "turn", turn)
+    g.start_turn("Дивлюсь навколо.")
+    while not any(e["type"] == "narr_word" for e in g.events_after(0)):
+        pass
+    assert g.interrupt() == "narration"
+    g.wait_idle()
+    shown = [t for k, t in page(g) if k == "narr"]
+    assert len(shown) == 2 and TAIL not in shown[0] and shown[1] == "Клинок падає на підлогу."
