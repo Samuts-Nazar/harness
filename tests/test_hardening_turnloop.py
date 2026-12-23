@@ -328,3 +328,12 @@ def test_nothing_is_rewritten_after_the_character_dies():
     with pytest.raises(CampaignEnded):
         eng.interrupt_retroactive(2)
     assert [e.id for e in eng.log.active()] == before
+
+
+# -- the last-resort narration is guarded like any draft ---------------------------------------
+def test_last_resort_narration_still_does_not_act_for_the_player():
+    bad = "Ти кладеш монету на стіл. Дощ стукає. — Геть, — кажуть звідти."
+    eng, _ = make_engine({"narrator": [bad] * 3, "extractor": [diff()]},
+                         judge=FakeJudge({"player_act": True}))
+    res = eng.turn("hello", speakers=[])
+    assert "кладеш" not in res.narration and "Дощ стукає." in res.narration

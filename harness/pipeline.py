@@ -793,6 +793,8 @@ class Engine:
             [a for a in (strip_speech(a, names) for a in parsed.actions) if a],
             parsed.speakers,
         )
+        # a draft rejected for another reason may not have had the player checks yet
+        stripped.description = self._guard_player_prose(stripped.description, player_text)
         if not stripped.description:
             stripped.description = "..."
         self._note("narrator_speech_stripped", before=parsed.description,
