@@ -55,6 +55,7 @@ def create_app(game: Game) -> Starlette:
         body = await json_object(request)
         if body is None or not isinstance(body.get("text"), str):
             return JSONResponse(BAD_REQUEST, status_code=400)
+        game.set_visible(True)  # who sends a turn is here: another page's "hidden" is stale
         try:
             # typing during a turn cuts in: this waits for the running turn to stop, then starts
             await run_in_threadpool(game.start_turn, body["text"])
