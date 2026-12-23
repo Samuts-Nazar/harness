@@ -50,6 +50,13 @@ def read_entry(ev: Any) -> dict[str, Any]:
             "text": str(p.get("text", "")), "found": bool(p.get("found")), "event": ev.id}
 
 
+def _for_player(out: dict[str, Any]) -> dict[str, Any]:
+    """A correction's result as the player may read it: no internal id of the speaker, and the
+    full «why» only when a channel was found (behind the spoiler tap; else it can name people
+    the character does not know)."""
+    return {**out, "npc": "", "detail": out["detail"] if out["verdict"] == "channel" else ""}
+
+
 def clock(t: int) -> str:
     day, rem = divmod(t, 24 * 60)
     return f"день {day + 1} · {rem // 60:02d}:{rem % 60:02d}"
@@ -471,7 +478,7 @@ class Game:
             self._apply_regen(res, event, "npc")
             self.debug = {**self.debug, "challenge": out,
                           "notes": self.debug.get("notes", []) + self.eng.devlog[-3:]}
-            return out
+            return _for_player(out)
         finally:
             self.challenging = False
 
@@ -585,13 +592,13 @@ class Game:
             except Exception:
                 self._relink()
                 raise
-            out = asdict(res)
             if kind == "npc_act":  # the transcript shows the gesture as the player sees it
                 res.text = self.eng.ctx.mask(PLAYER, res.text).strip()
+            out = asdict(res)
             self._apply_regen(res, event, kind)
             self.debug = {**self.debug, "model_error": out,
                           "notes": self.debug.get("notes", []) + self.eng.devlog[-3:]}
-            return out
+            return _for_player(out)
         finally:
             self.challenging = False
 
