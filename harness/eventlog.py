@@ -26,6 +26,14 @@ class EventLog:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
         self.observers: list[Callable[[Event], None]] = []
+        self._decoded: dict[int, Event] = {}  # a row never changes: decode it once
+
+    def _event(self, r: sqlite3.Row) -> Event:
+        e = self._decoded.get(r["id"])
+        if e is None:
+            e = self._decoded[r["id"]] = _row_to_event(r)
+        return Event(e.id, e.type, e.game_time, e.location, e.participants, e.witnesses,
+                     e.notability, dict(e.payload), e.cause_id)  # the caller's own copy
 
     def subscribe(self, fn: Callable[[Event], None]) -> Callable[[], None]:
         """Call `fn(event)` after every append (the debug view collects a turn's events this
@@ -71,7 +79,7 @@ class EventLog:
         r = self.conn.execute("SELECT * FROM events WHERE id=?", (event_id,)).fetchone()
         if r is None:
             raise KeyError(f"no event {event_id}")
-        return _row_to_event(r)
+        return self._event(r)
 
     def is_active(self, event_id: int) -> bool:
         r = self.conn.execute(
@@ -92,7 +100,7 @@ class EventLog:
             sql += " AND game_time <= ?"
             args.append(up_to_time)
         sql += " ORDER BY id"
-        return [_row_to_event(r) for r in self.conn.execute(sql, args)]
+        return [self._event(r) for r in self.conn.execute(sql, args)]
 
     def descendants(self, event_id: int) -> list[int]:
         out: list[int] = []
