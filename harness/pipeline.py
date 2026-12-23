@@ -1902,7 +1902,7 @@ class Engine:
         """A name the player writes is a name the player character knows (only the player decides
         what the character knows); whoever hears it in speech learns it by the usual rules."""
         for _, ev in pairs:
-            for subj in self.names.mentions(ev.payload["text"]):
+            for subj in self.names.mentions(ev.payload["text"], typed=True):
                 self.names.learn(PLAYER, subj, how=PLAYER_SAID, scene=self.scene,
                                  cause_id=ev.id, note="named in the player's own words")
             if ev.type == UTTERANCE:
@@ -1931,7 +1931,7 @@ class Engine:
         person (introduction, address) or belongs to someone absent. The learning event is caused
         by the utterance, so a rollback of the line takes it away too."""
         sc = self.scene
-        for subj in self.names.mentions(text):
+        for subj in self.names.mentions(text, typed=speaker == PLAYER):
             listeners = [h for h in sc.present
                          if h != speaker and h != subj and not self.names.knows(h, subj)]
             if not listeners:

@@ -113,12 +113,29 @@ class Names:
             out = f"(?:{out}|{re.escape(stem[:-1] + _DATIVE[stem[-1].lower()])}і)"
         return _APOSTROPHE.sub(lambda _m: _APOSTROPHE.pattern, out)
 
-    def mentions(self, text: str, among: Iterable[str] | None = None) -> list[str]:
-        """Ids of the hidden characters whose name occurs in `text`, in order of first mention."""
+    def _is_name(self, cid: str, found: str) -> bool:
+        """A match of `_pattern` in written prose is the name only when some word of it is
+        capitalised («сержант Ґрім»): «марка» on the table is a coin, not Марко. A profile name
+        written in lower case («корчмар») has no such mark."""
+        cap = lambda t: any(w[:1].isupper() for w in t.split())  # noqa: E731
+        return cap(found) or not cap(self.real(cid))
+
+    def _find(self, cid: str, text: str) -> "re.Match[str] | None":
+        return next((m for m in self._pattern(cid).finditer(text)
+                     if self._is_name(cid, m.group(0))), None)
+
+    def _write(self, cid: str, text: str, with_: str) -> str:
+        return self._pattern(cid).sub(
+            lambda m: with_ if self._is_name(cid, m.group(0)) else m.group(0), text)
+
+    def mentions(self, text: str, among: Iterable[str] | None = None, *,
+                 typed: bool = False) -> list[str]:
+        """Ids of the hidden characters whose name occurs in `text`, in order of first mention.
+        `typed`: the player's own typing, where a name may lack its capital letter."""
         ids = [c for c in (among if among is not None else self.profiles) if self.hidden(c)]
         hits = []
         for c in ids:
-            m = self._pattern(c).search(text)
+            m = self._pattern(c).search(text) if typed else self._find(c, text)
             if m:
                 hits.append((m.start(), c))
         return [c for _, c in sorted(hits)]
@@ -240,16 +257,16 @@ class Names:
         known = frozenset(self.known_map(viewer, before)) if known is None else known
         for c in self.profiles:
             if self.hidden(c) and c != viewer and c not in known:
-                text = self._pattern(c).sub(self.label(c), text)
+                text = self._write(c, text, self.label(c))
         return text
 
     def named(self, cid: str, text: str) -> bool:
         """Does `text` name `cid`: the name as a word of its own, in any case form."""
-        return bool(self._pattern(cid).search(text))
+        return self._find(cid, text) is not None
 
     def replace(self, cid: str, text: str, with_: str) -> str:
         """`text` with every form of `cid`'s name written as `with_`."""
-        return self._pattern(cid).sub(lambda _m: with_, text)
+        return self._write(cid, text, with_)
 
     def known_ids(self, viewer: str | None) -> list[str]:
         """Characters whose real name `viewer` may see."""
