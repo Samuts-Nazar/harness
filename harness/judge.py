@@ -14,6 +14,7 @@ Backends behind one interface (`Judge.ask`, which takes a *batch* of questions a
 from __future__ import annotations
 
 import json
+import math
 import re
 import threading
 import time
@@ -259,9 +260,13 @@ class LLMJudge(Judge):
     @staticmethod
     def _parse(q: Question, a: Mapping[str, Any]) -> Judgment:
         if q.kind == YES_NO:
-            yes = str(a["answer"]).lower().startswith("y")
+            word = str(a["answer"]).strip().casefold()
+            yes = word.startswith(("y", "true", "так"))
+            if not yes and not word.startswith(("n", "false", "ні")) or word.startswith("none"):
+                raise ValueError(f"{a['answer']!r} is neither yes nor no")
             p = a.get("p_yes")
-            p = float(p) if isinstance(p, (int, float)) else (1.0 if yes else 0.0)
+            if not isinstance(p, (int, float)) or not 0.0 <= p <= 1.0:  # also NaN
+                p = 1.0 if yes else 0.0
             if (p >= 0.5) != yes:  # the model gave its confidence in the answer, not P(yes)
                 p = 1 - p
             return Judgment(yes, {"yes": p, "no": 1 - p}, p if yes else 1 - p, backend="llm")
@@ -272,6 +277,8 @@ class LLMJudge(Judge):
             probs = {k: float(v) for k, v in (a.get("probabilities") or {}).items()}
             return Judgment(ch, probs, probs.get(ch, 1.0), backend="llm")
         v = float(a["answer"])
+        if math.isnan(v):
+            raise ValueError("score is not a number")
         return Judgment(min(max(v, q.lo), q.lo + len(q.legend) - 1), backend="llm")
 
 
