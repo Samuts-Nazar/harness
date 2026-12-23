@@ -8,11 +8,15 @@ from harness.models import ACTION, PLAYER, CharacterProfile, Scene
 from harness.pipeline import Engine, ModelConfig
 from harness.npcgen import NORTHERN
 from harness.policy import BudgetExceeded
+from harness.providers import FakeProvider
 from harness.scene_cast import SceneCast
 from harness.state import StateChange
+from harness.world.canon_adapter import ListCanon, ScheduledEvent
+from harness.world.places import vizima
+from harness.world.world import World
 from conftest import change, diff, make_engine, narr
 from test_hardening_unseen import PROFILES, Models, engine
-from test_hardening_world_failure import campaign, rules_for, snapshot
+from test_hardening_world_failure import CAST, T0, campaign, rules_for, snapshot
 
 
 def _spent(*_a):
@@ -103,3 +107,18 @@ def test_a_full_bag_taken_in_a_line_written_again_is_still_full(how):
     assert {
         c: {e.item: e.location for e in v.values()} for c, v in eng.live.snapshot().items() if v
     } == {"innkeeper": {"bag": None, "letter": "in:item:bag"}}
+
+
+# -- a place that came onto the map with a canon event ---------------------------------------------
+def test_a_place_a_canon_event_added_is_still_there_after_a_reopen(tmp_path):
+    canon = ListCanon([ScheduledEvent("fire", T0 + 6, "старий млин", (), "The mill burns.", (), 0.9)])
+    eng, w = campaign(tmp_path, rules_for("wait"),
+                      {"narrator": [narr("N.")], "extractor": [diff()]})
+    w.canon = canon
+    w.play("Чекаю.", speakers=[])
+    before = sorted(w.map.places)
+    assert "старий млин" in before
+    eng.close()
+    again = Engine.open_campaign("c", FakeProvider(), root=tmp_path, models=ModelConfig(),
+                                 judge=FakeJudge())
+    assert sorted(World(again, vizima(), cast=CAST, canon=canon).map.places) == before

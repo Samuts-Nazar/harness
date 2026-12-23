@@ -164,6 +164,8 @@ class World:
         self.canon: CanonSource = canon or NullCanon()
         if hasattr(self.canon, 'bind'):
             self.canon.bind(engine)  # type: ignore[attr-defined]
+        for e in engine.log.active([nw.CANON_EXECUTED, nw.CANON_DEFERRED]):
+            self._place_id(e.location)  # a place such an event added is on the map after a reopen
         self.language = language or engine.record_language
         for c in self.collectives.values():
             engine.profiles.setdefault(c.id, CharacterProfile(c.id, c.name, c.role))
