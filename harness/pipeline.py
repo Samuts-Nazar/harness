@@ -563,6 +563,7 @@ class Engine:
         self._save_scene()
 
     def rollback(self, event_id: int, reason: str = "rollback") -> list[int]:
+        self.settle()
         done = self.log.rollback(event_id, reason)
         self.refresh_memory()
         return done
@@ -2365,6 +2366,7 @@ class Engine:
         re-extracted from the kept part only (the extractor cannot tell which fact came from
         which words, so we are conservative). Returns the new, truncated utterance event.
         """
+        self.settle()  # a pending slow lane must not extract from what is cut away
         last = self.log.last_npc_utterance()
         if last is None:
             raise InterruptionError("no NPC utterance to interrupt")
@@ -2407,6 +2409,7 @@ class Engine:
           if this is the last NPC line it is regenerated with the note (the player's turn stays).
         - A channel exists: nothing changes; the answer says what kind of channel and roughly when
           (`public`), with the full event in `detail` (shown behind a spoiler tap)."""
+        self.settle()  # as in `interrupt_retroactive`
         ev = self.log.get(event_id)
         if ev.type != UTTERANCE or ev.payload.get("speaker") == PLAYER or not self.log.is_active(
                 event_id):
@@ -2458,6 +2461,7 @@ class Engine:
         explanation = explanation.strip()
         if not explanation:
             raise ValueError("a model error needs the player's explanation")
+        self.settle()  # as in `interrupt_retroactive`
         ev = self.log.get(event_id)
         if not self.log.is_active(event_id):
             raise ValueError("this output is no longer part of the story")
