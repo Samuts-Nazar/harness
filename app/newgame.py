@@ -43,7 +43,7 @@ from harness.world.world import World
 from . import vizima as viz
 from .campaigns import (
     CAMPAIGNS, Campaign, Recorder, Stack, Translator, _pointer, seed_player_inventory,
-    open_campaign, seed_player_state,
+    open_campaign, seed_player_state, set_current,
 )
 from .character import MAX_FILE, derive_traits
 from .inks import INK_RE
@@ -1117,7 +1117,7 @@ def open_package(stack: Stack, pkg: Package, *, root: Path | str = CAMPAIGNS,
                     world=world, assistant=d.get("assistant", "on") == "on")
     if d.get("inks"):
         _apply_inks(camp, d["inks"])
-    _pointer(root).write_text(name)  # only a fully built campaign becomes the current one
+    set_current(root, name)  # only a fully built campaign becomes the current one
     return camp
 
 
@@ -1158,7 +1158,7 @@ def reopen(stack: Stack, name: str, *, root: Path | str = CAMPAIGNS, canon_db: A
         world.goals.update(mw.get("goals", {}))
     else:
         world = _free_world(eng, mw)
-    _pointer(root).write_text(name)
+    set_current(root, name)
     tr = Translator(rec, stack.models.extractor, root / name / "translations.json")
     return Campaign(eng, rec, stack.spend, stack.live, name, tr, title=saved.get("title", name),
                     intro=saved.get("intro", ""), world=world,

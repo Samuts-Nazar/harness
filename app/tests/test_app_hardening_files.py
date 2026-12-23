@@ -42,3 +42,22 @@ def test_the_ratings_report_skips_a_damaged_line(tmp_path, capsys):
         b'\xff\n{"model": "m1", "role": "npc", "rating": "up"}\n')
     ratings_report.main([str(tmp_path)])
     assert "m1" in capsys.readouterr().out
+
+
+def test_a_failed_write_of_the_current_pointer_keeps_the_saved_game_current(monkeypatch):
+    """A full disk (or a crash) half way through must not leave an empty pointer, which would
+    silently start a new game at the next launch."""
+    root, folder = saved()
+    real = Path.write_text
+
+    def full_disk(path, *a, **k):
+        if not path.name.startswith("current"):
+            return real(path, *a, **k)
+        open(path, "w").close()  # the file is already truncated when the write fails
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(Path, "write_text", full_disk)
+    with pytest.raises(OSError):
+        make(root=root)
+    monkeypatch.undo()
+    assert make(root=root).eng.campaign_dir == folder

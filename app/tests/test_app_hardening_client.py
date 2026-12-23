@@ -57,3 +57,13 @@ def test_a_campaign_that_cannot_be_made_is_a_message_and_the_old_one_stays():
     g.start_turn("Привіт.")
     g.wait_idle()
     assert g.transcript[-1]["kind"] != "intro"
+
+
+@node
+def test_a_new_game_refused_on_the_final_screen_says_why_there():
+    """The final screen covers the error bar: the reason is written on the screen itself."""
+    expr = ("(async () => { fetch = async () => ({ ok: false,"
+            " json: async () => ({ error: 'Хід триває.' }) }); showFinale([]);"
+            " await $('btnNewFinale').click();"
+            " return $('finaleBody').children.map((c) => c.textContent).join(); })()")
+    assert "Хід триває." in run({"events": [], "eval": expr})["value"]

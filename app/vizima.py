@@ -25,7 +25,7 @@ from harness.world.places import vizima
 from harness.world.world import World
 
 from . import campaigns
-from .campaigns import CAMPAIGNS, Campaign, Recorder, Stack, Translator, _pointer
+from .campaigns import CAMPAIGNS, Campaign, Recorder, Stack, Translator, _pointer, set_current
 
 TITLE = "Візім · корчма «Під Лисом»"
 KIND = "vizima"
@@ -137,7 +137,7 @@ def open_vizima(stack: Stack, *, root: Path | str = CAMPAIGNS, new: bool = False
             name += "x"
         eng, play = create_situation_a(rec, root, name, canon, kw, seed=seed)
     world = situation_a_world(eng, canon, stack.judge, play)
-    cur.write_text(name)
+    set_current(root, name)
     tr = Translator(rec, stack.models.extractor, root / name / "translations.json")
     return Campaign(eng, rec, stack.spend, stack.live, name, tr, title=TITLE, intro=INTRO,
                     world=world)

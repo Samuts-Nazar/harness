@@ -475,6 +475,13 @@ def _pointer(root: Path) -> Path:
     return root / "current.txt"
 
 
+def set_current(root: Path, name: str) -> None:
+    """Point at the current campaign in one step: a failed write keeps the old pointer."""
+    tmp = root / "current.txt.tmp"
+    tmp.write_text(name)
+    os.replace(tmp, _pointer(root))
+
+
 # "living": multi-line NPC exchanges, optional narration (default). "classic": the old director,
 # kept for A/B generation (`python -m app --dialogue classic`).
 DIALOGUE = "living"
@@ -513,6 +520,6 @@ def open_campaign(stack: Stack, *, root: Path | str = CAMPAIGNS, new: bool = Fal
             eng.facts.add_canon(text, knowers=[(k, "told") for k in knowers])
         seed_player_state(eng, traits)
         eng.enter_scene(PLAYER)  # whoever is present perceives what is observable
-    cur.write_text(name)
+    set_current(root, name)
     tr = Translator(rec, stack.models.extractor, root / name / "translations.json")
     return Campaign(eng, rec, stack.spend, stack.live, name, tr)

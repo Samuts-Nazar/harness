@@ -1067,4 +1067,5 @@ load();
 
 $("btnNewFinale").addEventListener("click", async () => {
   if (await newCampaign()) { $("finale").hidden = true; $("composer").hidden = false; cast = {}; load(); }
+  else $("finaleBody").appendChild(el("p", "ng-err", $("errbar").textContent));   // it covers the bar
 });
