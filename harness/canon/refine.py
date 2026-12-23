@@ -56,6 +56,19 @@ def event_embed_text(gist_uk: str | None, kw_uk: str | None, body: str) -> str:
     return " ".join(x for x in (gist_uk, kw_uk, body) if x)
 
 
+# replies are model-written: a value of the wrong type counts as absent
+def _list(x: Any) -> list[Any]:
+    return x if isinstance(x, list) else []
+
+
+def _str(x: Any) -> str | None:
+    return x if isinstance(x, str) else None
+
+
+def _int(x: Any) -> int | None:
+    return x if isinstance(x, int) else None
+
+
 def slug(s: str) -> str:
     t = "".join(c if c.isalnum() else "-" for c in s.lower()).strip("-")
     return re.sub("-+", "-", t)[:40] or "x"
@@ -207,12 +220,12 @@ class Refiner:
                 "(someone tells about it) give the place the telling is about if the text names it, otherwise null.\n"
                 'JSON: {"events": [{"id": 12, "place": "id or null", "new_place": "Ukrainian name or null", "inside": "id or null"}]}')}]
             obj = self._ask(f"places_{bi // BATCH:02d}", msgs)
-            got = {r["id"]: r for r in obj.get("events") or [] if isinstance(r, dict) and isinstance(r.get("id"), int)}
+            got = {r["id"]: r for r in _list(obj.get("events")) if isinstance(r, dict) and isinstance(r.get("id"), int)}
             for e in batch:
                 r = got.get(e["id"], {})
-                pid = r.get("place") if r.get("place") in places else None
+                pid = r.get("place") if _str(r.get("place")) in places else None
                 if pid is None and isinstance(r.get("new_place"), str) and r["new_place"].strip():
-                    pid = self._new_place(r["new_place"].strip(), r.get("inside") if r.get("inside") in places else "place:vizim")
+                    pid = self._new_place(r["new_place"].strip(), r.get("inside") if _str(r.get("inside")) in places else "place:vizim")
                     places = {k: v for k, v in self.ents.items() if v["type"] == "place"}
                 note = None
                 if pid is None and e["past"]:
@@ -287,26 +300,26 @@ class Refiner:
 
     def _apply_knowers(self, batch: list[dict[str, Any]], obj: dict[str, Any]) -> None:
         by_id = {e["id"]: e for e in batch}
-        for r in obj.get("events") or []:
-            if not isinstance(r, dict) or r.get("id") not in by_id:
+        for r in _list(obj.get("events")):
+            if not isinstance(r, dict) or _int(r.get("id")) not in by_id:
                 continue
             eid = r["id"]
             ev = by_id[eid]
-            for k in r.get("add") or []:
-                if not isinstance(k, dict) or k.get("entity") not in self.ents or k.get("channel") not in CHANNELS:
+            for k in _list(r.get("add")):
+                if not isinstance(k, dict) or _str(k.get("entity")) not in self.ents or k.get("channel") not in CHANNELS:
                     self._drop("knower", "bad entity or channel", event=eid, raw=str(k)[:90])
                     continue
-                src = k.get("source") if k.get("source") in self.ents else None
+                src = k.get("source") if _str(k.get("source")) in self.ents else None
                 self._upsert_knower(ev, k["entity"], k["channel"], src, k.get("line") if isinstance(k.get("line"), int) else None)
-            for k in r.get("drop") or []:
-                if isinstance(k, dict) and k.get("entity") in self.ents:
+            for k in _list(r.get("drop")):
+                if isinstance(k, dict) and _str(k.get("entity")) in self.ents:
                     part = [p for p in ev["parts"] if p["entity"] == k["entity"] and p["role"] in PRESENT]
                     if part:
                         self._drop("knower_drop", "present participant kept", event=eid, entity=k["entity"])
                         continue
                     self.con.execute("DELETE FROM canon_knower WHERE event_id=? AND entity=?", (eid, k["entity"]))
-            for p in r.get("presupposes") or []:
-                if not isinstance(p, dict) or p.get("person") not in self.ents:
+            for p in _list(r.get("presupposes")):
+                if not isinstance(p, dict) or _str(p.get("person")) not in self.ents:
                     continue
                 tgt = p.get("event")
                 row = self.con.execute("SELECT r.t_from FROM record r JOIN canon_event c ON c.id=r.id WHERE r.id=?", (tgt,)).fetchone() \
@@ -314,7 +327,7 @@ class Refiner:
                 if row is None or tgt >= eid:
                     self._drop("presupposes", "unknown or later event", event=eid, raw=str(p)[:90])
                     continue
-                via = p.get("via") if p.get("via") in self.ents else None
+                via = p.get("via") if _str(p.get("via")) in self.ents else None
                 learned = max(self._event_t(eid), row["t_from"])
                 self._upsert_knower(ev, p["person"], "heard", via, None, event_id=tgt, learned_t=learned, only_new=True,
                                     prec=STATED)
@@ -398,13 +411,13 @@ class Refiner:
                 "would use (for example: вбив, корчма, нагорода, король, відьмак). Use only what the event says.\n\n" + "\n".join(blocks) +
                 '\n\nJSON: {"events": [{"id": 12, "gist": "...", "keywords": ["...", "..."]}]}')}]
             obj = self._ask(f"gist_{bi // BATCH:02d}", msgs)
-            for r in obj.get("events") or []:
+            for r in _list(obj.get("events")):
                 if isinstance(r, dict) and isinstance(r.get("gist"), str) and r["gist"].strip() and \
-                        r.get("id") in {e["id"] for e in batch}:
+                        _int(r.get("id")) in {e["id"] for e in batch}:
                     g = r["gist"].strip()
                     if self.glossary:
                         g = self.glossary.apply(g)
-                    kw = " ".join(str(x) for x in (r.get("keywords") or []) if isinstance(x, str))
+                    kw = " ".join(x for x in _list(r.get("keywords")) if isinstance(x, str))
                     self.con.execute("UPDATE canon_event SET gist_uk=?, kw_uk=? WHERE id=?", (g, kw, r["id"]))
         self.con.commit()
         miss = [r[0] for r in self.con.execute("SELECT id FROM canon_event WHERE gist_uk IS NULL")]
@@ -440,18 +453,18 @@ class Refiner:
                 " | ".join(ATTITUDES) + " or null.\n\n" + "\n".join(blocks) +
                 '\n\nJSON: {"events": [{"id": 12, "reactions": [{"party": "id", "reaction": "word or none", "attitude": "word or null"}]}]}')}]
             obj = self._ask(f"reactions_{bi // BATCH:02d}", msgs)
-            for r in obj.get("events") or []:
-                if not isinstance(r, dict) or r.get("id") not in cands:
+            for r in _list(obj.get("events")):
+                if not isinstance(r, dict) or _int(r.get("id")) not in cands:
                     continue
                 ev = next(e for e in batch if e["id"] == r["id"])
                 seen = set()
-                for x in r.get("reactions") or []:
+                for x in _list(r.get("reactions")):
                     if isinstance(x, dict) and isinstance(x.get("party"), str) and x["party"].split():
                         x["party"] = x["party"].split()[0]
-                    if not isinstance(x, dict) or x.get("party") not in cands[r["id"]]:
+                    if not isinstance(x, dict) or _str(x.get("party")) not in cands[r["id"]]:
                         self._drop("reaction", "party not a candidate", event=r["id"], raw=str(x)[:80])
                         continue
-                    if x.get("reaction") in (None, "none") or x["party"] in seen:
+                    if _str(x.get("reaction")) in (None, "none") or x["party"] in seen:
                         continue
                     if x["reaction"] not in REACTIONS:
                         self._drop("reaction", "not in vocabulary", event=r["id"], raw=str(x)[:80])
