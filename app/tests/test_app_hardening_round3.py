@@ -7,7 +7,7 @@ import time
 import pytest
 from starlette.testclient import TestClient
 
-from app import __main__ as app_main, newgame
+from app import __main__ as app_main, newgame, stacks
 from app.server import create_app
 from app.stacks import FACTS, FakeUk, fake_stack
 from app.tests.test_newgame import MINIMAL
@@ -199,3 +199,11 @@ def test_an_hour_written_as_a_plain_number_is_an_hour(written, minute):
 def test_a_plain_number_that_is_no_hour_is_refused():
     with pytest.raises(newgame.PackageError):
         newgame.parse(MINIMAL + "start: {time: 45}\n")
+
+
+def test_a_thing_both_in_the_look_and_in_the_inventory_does_not_stop_the_start(tmp_path, monkeypatch):
+    monkeypatch.setitem(stacks.LOOKS, "observable", [{"category": "clothing", "item": "leather coat"}])
+    pkg = newgame.parse(MINIMAL + "  inventory:\n    - {name: leather coat, where: worn, notes: old}\n")
+    camp = newgame.open_package(fake_stack(), pkg, root=tmp_path, canon_db=False)
+    mine = [e for e in camp.engine.live.snapshot()["player"].values() if e.item == "leather coat"]
+    assert [e.id for e in mine] == ["item:leather-coat"]

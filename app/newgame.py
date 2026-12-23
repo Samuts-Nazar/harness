@@ -45,7 +45,7 @@ from .campaigns import (
     CAMPAIGNS, Campaign, Recorder, Stack, Translator, _pointer, seed_player_inventory,
     open_campaign, seed_player_state, set_current,
 )
-from .character import MAX_FILE, derive_traits
+from .character import MAX_FILE, Traits, derive_traits
 from .inks import INK_RE
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1046,7 +1046,11 @@ def open_package(stack: Stack, pkg: Package, *, root: Path | str = CAMPAIGNS,
             eng.facts.add_canon(f"{pname} вважає (з власного життя, може помилятися): {fact}",
                                 game_time=eng.scene.time, knowers=[(PLAYER, "told", own)])
         if inventory:  # the package's own list replaces the equipment/inventory of the sheet
-            seed_player_state(eng, traits, base=(), skip=(EQUIPMENT, INVENTORY))
+            named = {" ".join(e["name"].casefold().split()) for e in inventory}
+            look = traits and Traits(traits.label, *([(c, i) for c, i in part
+                                                      if " ".join(i.casefold().split()) not in named]
+                                                     for part in (traits.observable, traits.hidden)))
+            seed_player_state(eng, look, base=(), skip=(EQUIPMENT, INVENTORY))
             seed_player_inventory(eng, inventory)
         else:
             seed_player_state(eng, traits, base=())
