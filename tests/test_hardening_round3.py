@@ -7,8 +7,8 @@ from harness.models import INVENTORY, PLAYER
 from harness.state import StateChange
 
 
-def _add(eng, name, iid, loc="worn", who=PLAYER, **kw):
-    eng.apply_state_change(StateChange(who, INVENTORY, "add", name, True, id=iid, location=loc, **kw))
+def _add(eng, name, iid, loc="worn", who=PLAYER):
+    eng.apply_state_change(StateChange(who, INVENTORY, "add", name, True, id=iid, location=loc))
 
 
 def _op(who, op, item, source, **kw):
@@ -58,3 +58,62 @@ def test_a_bag_that_changed_hands_keeps_its_contents_when_the_removal_is_rolled_
     eng.rollback(gone.cause_id)
     assert _held(eng, PLAYER) == {}
     assert _held(eng, "bard") == {"bag": "item:bag", "coin": "item:coin"}
+
+
+# -- a full container handed over ----------------------------------------------------------------
+def _packed():
+    eng = _engine()
+    _add(eng, "bag", "item:bag")
+    _add(eng, "pouch", "item:pouch-2", "in:item:bag")
+    _add(eng, "coin", "item:coin", "in:item:pouch-2")
+    return eng
+
+
+def _commit(eng, *changes, sources=("innkeeper", "narration")):
+    evs = {s: eng._utterance(s, "x") for s in sources}
+    eng.provider.script["extractor"] = [_diff(*changes)]
+    eng._commit(eng._extract([(s, "x") for s in sources]), evs)
+    return evs
+
+
+def test_a_full_bag_handed_over_keeps_what_is_in_it():
+    eng = _packed()
+    _commit(eng, _op(PLAYER, "remove", "bag", "innkeeper"),
+            _op("bard", "add", "bag", "narration", location="in_hand"))
+    assert _held(eng, PLAYER) == {}
+    assert _held(eng, "bard") == {"bag": "item:bag", "pouch": "item:pouch-2", "coin": "item:coin"}
+    assert [e.item for e in eng.live.observable("bard")] == ["bag"], "the closed bag hides them"
+
+
+def test_an_open_bag_put_down_and_picked_up_stays_open_and_full():
+    eng = _packed()
+    eng.apply_state_change(StateChange(PLAYER, INVENTORY, "open", "bag"))
+    _commit(eng, _op(PLAYER, "remove", "bag", "narration"),
+            _op(PLAYER, "add", "The bag", "narration", location="on:floor"))
+    assert _held(eng, PLAYER) == {"The bag": "item:bag", "pouch": "item:pouch-2",
+                                  "coin": "item:coin"}
+    assert [e.item for e in eng.live.observable(PLAYER)] == ["The bag", "pouch"]
+
+
+def test_an_item_handed_over_keeps_an_id_that_is_not_the_plain_one():
+    eng = _engine()
+    _add(eng, "letter", "item:letter-2")
+    _commit(eng, _op(PLAYER, "remove", "letter", "narration"),
+            _op("bard", "add", "letter", "narration"))
+    assert _held(eng, "bard") == {"letter": "item:letter-2"}
+
+
+def test_a_bag_burned_in_one_turn_is_not_full_again_when_another_is_bought_later():
+    eng = _packed()
+    _commit(eng, _op(PLAYER, "remove", "bag", "narration"))
+    _commit(eng, _op(PLAYER, "add", "bag", "narration"))
+    assert _held(eng, PLAYER) == {"bag": "item:bag"}
+
+
+def test_a_handover_rolled_back_puts_the_full_bag_back():
+    eng = _packed()
+    evs = _commit(eng, _op(PLAYER, "remove", "bag", "narration"),
+                     _op("bard", "add", "bag", "narration"))
+    eng.rollback(evs["narration"].id)
+    assert _held(eng, "bard") == {}
+    assert _held(eng, PLAYER) == {"bag": "item:bag", "pouch": "item:pouch-2", "coin": "item:coin"}

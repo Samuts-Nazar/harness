@@ -14,7 +14,7 @@ from typing import Any, Collection
 
 from .metaphor import literal_reading
 from . import items
-from .state import State, StateChange, StateError, apply, check_change
+from .state import Element, State, StateChange, StateError, apply, check_change, take
 
 
 class DiffValidationError(ValueError):
@@ -126,11 +126,19 @@ def validate_diff(
     sim = copy.deepcopy(state or {})
     out_changes: list[StateChange] = []
     dropped: list[dict[str, Any]] = []
+    gone: dict[str, list[Element]] = {}  # item text -> an item this diff removed, and its contents
     for i, c in enumerate(changes):
         where = f"state_changes[{i}]"
         try:
             change = _parse_change(c, where, who, sources)
             change = _bind_item(c, change, where, sim, fuzzy)
+            # removed and added in one diff: handed over, or put down and picked up. It is the
+            # same thing, so it keeps its id and what is inside it
+            passed = gone.get(items._norm(change.item), []) if change.op == "add" else []
+            if passed and passed[0].id not in items.all_ids(sim):
+                change = replace(change, id=passed[0].id)
+            else:
+                passed = []
             trial = copy.deepcopy(sim)  # the opens count only if the change itself stands
             opens = _implicit_opens(change, trial)
             for opened in opens:
@@ -146,7 +154,17 @@ def validate_diff(
             # there, an unknown character) is dropped and reported; the rest of the turn stands
             dropped.append({"change": c, "reason": str(e)})
             continue
+        if change.op == "remove" and isinstance(el := _element(sim, change), Element) and el.id:
+            key = (change.category, change.item)
+            gone[items._norm(el.item)] = [el, *take(dict(sim[change.character]), key)]
         for one in (*opens, change):
+            apply(sim, one)
+            out_changes.append(one)
+        for one in _contents(change, passed):
+            try:
+                check_change(sim, one)
+            except StateError:
+                continue  # the new holder has a thing of that name already
             apply(sim, one)
             out_changes.append(one)
     return Diff(drafts, out_changes, dropped)
@@ -217,6 +235,17 @@ def _box_of(sim: State, character: str, el: Any) -> Any:
     bid = loc[len(items.IN):]
     return next((e for e in sim.get(character, {}).values()
                  if getattr(e, "id", None) == bid), None)
+
+
+def _contents(change: StateChange, passed: list[Element]) -> list[StateChange]:
+    """What a passed-on container (`passed`: it, then what was inside) brings to its new holder."""
+    adds = [StateChange(change.character, e.category, "add", e.item, e.observable, change.source,
+                        id=e.id, location=e.location, aware=e.aware, until=e.until,
+                        channel=e.channel) for e in passed[1:]]
+    opens = [StateChange(change.character, *((change.category, "open", change.item) if e is passed[0]
+                                             else (e.category, "open", e.item)),
+                         source=change.source) for e in passed if e.open]
+    return adds + opens
 
 
 def _implicit_opens(change: StateChange, sim: State) -> list[StateChange]:

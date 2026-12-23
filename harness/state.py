@@ -61,7 +61,7 @@ def _aware(v: "Element | bool") -> bool:
     return v.aware if isinstance(v, Element) else True
 
 
-def _take(elems: dict[tuple[str, str], Element], key: tuple[str, str]) -> list[Element]:
+def take(elems: dict[tuple[str, str], Element], key: tuple[str, str]) -> list[Element]:
     """Take an element out, with whatever is inside it. Returns what was inside."""
     inside: list[Element] = []
     boxes = [getattr(elems.pop(key), "id", None)]
@@ -86,7 +86,7 @@ def apply(state: State, ch: StateChange) -> None:
     if ch.op != "add" and key not in elems:
         return
     if ch.op == "remove":
-        _take(elems, key)
+        take(elems, key)
         return
     cur = elems[key]
     if not isinstance(cur, Element):  # a hand-built bool state
@@ -172,7 +172,7 @@ class LiveState:
                 now = (p["character"], (p["category"], p["item"]))
                 old = state.get(who, {}).get(key)
                 if old is not None and old.id == p["id"] and (who, key) != now:
-                    moved = _take(state[who], key)
+                    moved = take(state[who], key)
                 held[p["id"]] = now
             for el in moved:
                 state.setdefault(p["character"], {}).setdefault((el.category, el.item), el)
