@@ -86,6 +86,8 @@ def create_app(game: Game) -> Starlette:
             await run_in_threadpool(game.reset)
         except Busy:
             return JSONResponse({"error": "Хід триває."}, status_code=409)
+        except Exception as e:  # noqa: BLE001 - shown to the player; the old campaign stays
+            return JSONResponse({"error": explain(e)}, status_code=502)
         return JSONResponse(await run_in_threadpool(game.state))
 
     PACKAGE_BYTES = 400_000  # a request body bigger than this is refused before parsing

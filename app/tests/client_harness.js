@@ -15,7 +15,7 @@ function node(tag) {
     append(...cs) { for (const c of cs) this.appendChild(typeof c === "object" ? c : { textContent: String(c), children: [] }); },
     remove() { if (this.parent) this.parent.children = this.parent.children.filter((x) => x !== this); this.parent = null; },
     replaceWith(c) { const p = this.parent; if (!p) return; p.children[p.children.indexOf(this)] = c; c.parent = p; this.parent = null; },
-    querySelector() { return null; }, setAttribute() {}, focus() {},
+    querySelector() { return null; }, setAttribute() {}, focus() {}, close() {},
     _l: {}, addEventListener(t, f) { (this._l[t] = this._l[t] || []).push(f); },
     click() { return Promise.all((this._l.click || []).map((f) => f({ target: this }))); },
     requestSubmit() {} };

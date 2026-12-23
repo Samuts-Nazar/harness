@@ -569,7 +569,8 @@ function render(state) {
   feed.scrollTop = feed.scrollHeight;
   if (document.fonts && document.fonts.ready)   // the web font changes the height once it arrives
     document.fonts.ready.then(() => { feed.scrollTop = feed.scrollHeight; });
-  if (state.ended) showFinale(state.chronicle); else $("finale").hidden = true;
+  if (state.ended) showFinale(state.chronicle);
+  else { $("finale").hidden = true; $("composer").hidden = false; }
 }
 
 // remove the elements of the event's turn; true when it is the current turn
@@ -705,6 +706,7 @@ function connect(after) {
   es = new EventSource("/api/events?after=" + after);
   for (const type of Object.keys(handlers)) {
     es.addEventListener(type, (m) => {
+      if (!m.data) return;   // the browser's own "error": the connection dropped and reconnects
       const e = JSON.parse(m.data);
       if (e.seq <= lastSeq) return;      // replay after a reconnect: already shown
       lastSeq = e.seq;
@@ -811,10 +813,19 @@ $("btnMenu").addEventListener("click", () => {
 $("drawerClose").addEventListener("click", () => $("drawer").close());
 $("drawer").addEventListener("click", (ev) => { if (ev.target === $("drawer")) $("drawer").close(); });
 $("btnDrawerSkip").addEventListener("click", () => { skipPace(); $("drawer").close(); });
+// true when a new campaign began; else the reason is shown
+async function newCampaign() {
+  let r, d = {};
+  try { r = await fetch("/api/campaign/new", { method: "POST" }); if (!r.ok) d = await r.json(); }
+  catch (e) { r = { ok: false }; d = { error: "Немає зв'язку." }; }
+  if (!r.ok) showError(d.error || "Не вдалося почати нову гру.");
+  return r.ok;
+}
 $("btnNew").addEventListener("click", async () => {
   if (!confirm("Почати гру спочатку? Поточна пригода буде втрачена.")) return;
-  const r = await fetch("/api/campaign/new", { method: "POST" });
-  if (r.ok) { $("drawer").close(); cast = {}; load(); }
+  const ok = await newCampaign();
+  $("drawer").close();   // the error bar is under the drawer
+  if (ok) { cast = {}; load(); }
 });
 // -- "Нова гра з файлу": paste or upload a game package, see what is set, then start --------
 function openNewGame() {
@@ -1055,6 +1066,5 @@ presence(document.visibilityState !== "hidden");   // a reload sent "hidden" on 
 load();
 
 $("btnNewFinale").addEventListener("click", async () => {
-  const r = await fetch("/api/campaign/new", { method: "POST" });
-  if (r.ok) { $("finale").hidden = true; $("composer").hidden = false; cast = {}; load(); }
+  if (await newCampaign()) { $("finale").hidden = true; $("composer").hidden = false; cast = {}; load(); }
 });
