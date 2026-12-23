@@ -696,7 +696,7 @@ class Game:
             if here is not None and not wmap.edges.get(here.id):
                 return []  # a start place off the map (added unlinked): no made-up distances
             out = []
-            for p in wmap.places.values():
+            for p in list(wmap.places.values()):  # a running turn may add one
                 if here is not None and p.id == here.id:
                     continue
                 item: dict[str, Any] = {"name": p.name,

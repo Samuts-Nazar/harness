@@ -37,7 +37,7 @@ class WorldMap:
         if ref in self.places:
             return self.places[ref]
         low = ref.strip().lower()
-        for p in self.places.values():
+        for p in list(self.places.values()):
             if p.name.lower() == low:
                 return p
         return None
