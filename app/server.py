@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from starlette.applications import Starlette
@@ -292,7 +293,12 @@ def create_app(game: Game) -> Starlette:
         return StreamingResponse(gen(), media_type="text/event-stream", headers={
             "Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
-    return Starlette(routes=[
+    @asynccontextmanager
+    async def lifespan(_: Starlette):  # type: ignore[no-untyped-def]
+        yield
+        await run_in_threadpool(game.close)  # the last turn's facts are written before the exit
+
+    return Starlette(lifespan=lifespan, routes=[
         Route("/", index),
         Route("/api/state", state),
         Route("/api/turn", turn, methods=["POST"]),

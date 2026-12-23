@@ -2,9 +2,13 @@
 screen; the saved game survives a stop and a damaged file."""
 from __future__ import annotations
 
-import pytest
+import time
 
-from app.stacks import FakeUk, fake_stack
+import pytest
+from starlette.testclient import TestClient
+
+from app.server import create_app
+from app.stacks import FACTS, FakeUk, fake_stack
 from app.tests.test_app import _no_local_character_file, make  # noqa: F401 - autouse fixture
 from harness.outcome import CHARACTER_DEATH
 from harness.providers import ProviderError
@@ -78,3 +82,49 @@ def test_an_unavailable_translator_or_assistant_costs_nothing(role):
     _play(g)
     assert _types(g)[:2] == ["turn_done", "settled"] and "error" not in _types(g)
     assert g.panel()["chips"] and [t["kind"] for t in g.transcript][-1] == "npc"
+
+
+# -- a stop right after a reply --------------------------------------------------------------------
+class _SlowRecords(FakeUk):
+    """The slow lane's call takes a moment, as with a real model."""
+
+    def complete(self, model, messages):
+        if "fact extractor" in messages[0]["content"]:
+            time.sleep(0.6)
+        return super().complete(model, messages)
+
+
+def _wait_for(done):
+    end = time.monotonic() + 10
+    while not done():
+        assert time.monotonic() < end
+        time.sleep(0.005)
+
+
+def _records(eng):
+    return [r["content"] for r in eng.conn.execute("SELECT content FROM facts")]
+
+
+def test_stopping_the_server_just_after_a_reply_keeps_that_turns_facts(tmp_path):
+    stack = fake_stack()
+    stack.provider = _SlowRecords()
+    g = make(stack=stack, root=tmp_path)
+    with TestClient(create_app(g)) as c:
+        c.post("/api/turn", json={"text": "Привіт."})
+        _wait_for(lambda: g.phase == "idle")
+        assert g.running, "the slow lane is still running"
+    assert not g.running
+    assert FACTS[0] in _records(make(root=tmp_path).eng)
+
+
+def test_stopping_the_server_during_a_reply_keeps_what_was_told(tmp_path):
+    g = make(pace=0.05, root=tmp_path)
+    with TestClient(create_app(g)) as c:
+        c.post("/api/turn", json={"text": "Привіт."})
+        _wait_for(lambda: g.phase == "speaking")
+        c.post("/api/presence", json={"visible": False})  # nobody is looking: it must still stop
+    told = [(t["kind"], t["text"]) for t in g.transcript]
+    assert told[-1][0] == "npc" and g.transcript[-1]["cut"]
+    again = make(root=tmp_path)
+    assert [(t["kind"], t["text"]) for t in again.transcript] == told
+    assert FACTS[0] in _records(again.eng)

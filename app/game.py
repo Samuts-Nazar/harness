@@ -758,6 +758,22 @@ class Game:
             self.pace = 0
             return True
 
+    def close(self, wait: float = 60.0) -> None:
+        """The app stops: a turn being told is cut where it is, and its records (the slow lane)
+        are written before the campaign is closed. Gives up after `wait` seconds."""
+        end = time.monotonic() + wait
+        with self.lock:
+            if self.phase != "idle":
+                self.interrupt(any_phase=True)
+            self.pace = 0
+        self.visible.set()  # a hidden page does not hold it
+        while self.running or self.challenging or self.building:
+            if time.monotonic() > end:
+                logging.getLogger(__name__).warning("stopped before the last turn was recorded")
+                return
+            time.sleep(0.02)
+        self.eng.close()
+
     def _pace(self) -> None:
         self.visible.wait()  # nothing is "said" while the app is in the background
         if self.pace:
