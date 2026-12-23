@@ -582,6 +582,10 @@ function dropTurn(e) {
   cur = null;
   return true;
 }
+function turnUndone(e) {   // the time it took and the people it brought are gone too
+  if (e.clock) $("clock").textContent = e.clock + tag;
+  loadCast();
+}
 function newSpeaker(tok) { if (tok && !cast[tok]) loadCast(); }   // ink assigned on first sight
 
 const handlers = {
@@ -628,6 +632,7 @@ const handlers = {
     if (!$("debugPanel").hidden) loadDebug();
   },
   error(e) {
+    turnUndone(e);
     if (dropTurn(e)) {
       if (!$("input").value.trim()) $("input").value = e.text;   // keep what is being typed now
       syncSend();
@@ -645,6 +650,7 @@ const handlers = {
     if (!$("debugPanel").hidden) loadDebug();
   },
   retract(e) {            // the bookkeeping of the turn failed after the player had read it
+    turnUndone(e);
     if (dropTurn(e)) {      // an earlier turn: the running one keeps its paragraphs, input and busy state
       if (!$("input").value.trim()) $("input").value = e.text;
       syncSend();

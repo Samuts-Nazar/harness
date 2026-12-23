@@ -244,6 +244,12 @@ class Game:
             self._cast = self._compute_cast()
             return tok
 
+    def _people_as_before(self, met: tuple[list[str], list[str]]) -> None:
+        """The turn failed: nobody was met in it. On the turn's thread (it reads the database)."""
+        with self.lock:
+            self._seen, self._recency = met
+            self._cast = self._compute_cast()
+
     def _compute_cast(self, camp: Campaign | None = None, seen: list[str] | None = None,
                       recency: list[str] | None = None) -> list[dict[str, Any]]:
         """Who the player character has met or sees now: token, the label the character perceives
@@ -773,6 +779,8 @@ class Game:
                  "judg": len(eng.judgments.entries), "where": eng.scene.location,
                  "llm": len(eng.llm_calls),
                  "cost": getattr(spend, "total", 0.0)}
+        with self.lock:
+            met = list(self._seen), list(self._recency)
         first_word: list[float] = []
         new_events: list[dict[str, Any]] = []
         narr_ids: list[int] = []
@@ -845,8 +853,10 @@ class Game:
                              defer_slow=True)
         except BaseException as e:  # noqa: BLE001 - shown to the player, the input is kept
             self._ended = eng.ended
+            self._people_as_before(met)
             self.phase = "idle"
-            self._emit("error", message=explain(e), text=text, detail=type(e).__name__)
+            self._emit("error", message=explain(e), text=text, detail=type(e).__name__,
+                       clock=self.clock())
             self._save_debug(marks, new_events, t0, first_word, error=repr(e)[:300])
             if isinstance(e, CampaignEnded):
                 self._emit("ended", chronicle=self.chronicle())
@@ -886,7 +896,8 @@ class Game:
             if failure is not None:
                 del self.transcript[len(self.transcript) - len(entries):]
                 self._save_debug(marks, new_events, t0, first_word, error=repr(failure)[:300])
-                self._emit("retract", message=explain(failure), text=text)
+                self._people_as_before(met)
+                self._emit("retract", message=explain(failure), text=text, clock=self.clock())
                 return
             kept = [e for e in new_events if eng.log.is_active(e["id"])]  # not a draft or a cut
             self._save_debug(marks, kept, t0, first_word, report=eng.reports[-1],

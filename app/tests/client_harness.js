@@ -44,7 +44,7 @@ for (const e of job.events || []) (job.load ? ctx.__dispatch : (t, ev) => ctx.__
 const value = job.eval ? await ctx.__eval(job.eval) : null;
 const feed = ids.feed;
 const text = (n) => (n.textContent || "") + (n.children || []).map(text).join("");
-console.log(JSON.stringify({ feed: feed.children.map((n) => ({ cls: n.className, line: n.dataset.line,
+console.log(JSON.stringify({ clock: document.getElementById("clock").textContent, feed: feed.children.map((n) => ({ cls: n.className, line: n.dataset.line,
   tok: n.dataset.tok, cut: n.classList.contains("cut"), event: n.dataset.event, text: text(n),
   q: (n.children || []).flatMap((c) => c.children || []).filter((c) => c.className === "q").map((c) => c.textContent),
   beat: (n.children || []).flatMap((c) => c.children || []).filter((c) => c.className === "beat").map((c) => c.textContent),
