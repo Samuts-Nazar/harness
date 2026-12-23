@@ -74,7 +74,9 @@ def main(argv: list[str] | None = None) -> None:
              f"LOCAL ({a.local_model} at {a.local_url})" if a.local else "offline fake")
     print(f"[mode: {label}]")
     print(f"open http://{'<IP-ноутбука>' if a.host == '0.0.0.0' else a.host}:{a.port}/")
-    uvicorn.run(create_app(game), host=a.host, port=a.port, log_level="warning")
+    # an open page holds its event stream for ever: a stop does not wait for it
+    uvicorn.run(create_app(game), host=a.host, port=a.port, log_level="warning",
+                timeout_graceful_shutdown=2)
 
 
 if __name__ == "__main__":

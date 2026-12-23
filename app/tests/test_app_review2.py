@@ -1,6 +1,14 @@
 """Found by the second review of the hardening work: the page and the log must agree."""
 from __future__ import annotations
 
+import socket
+import subprocess
+import sys
+import time
+
+import httpx
+
+from app.campaigns import ROOT
 from app.tests.test_app import make as open_game
 from app.tests.test_app_corrections import _no_local_character_file, last, make  # noqa: F401 - autouse fixture
 
@@ -46,3 +54,32 @@ def test_a_cut_narration_stays_cut_after_a_failed_correction_and_a_reopen():
     stack.provider.complete = real
     assert last(g, "narr")["text"] == narr["text"]
     assert last(open_game(root=g.root), "narr")["text"] == narr["text"]
+
+
+def test_the_server_stops_while_a_page_is_open(tmp_path):
+    """An open page holds the event stream, which never ends by itself: a stop or restart of the
+    app waited for it for ever."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    p = subprocess.Popen(
+        [sys.executable, "-m", "app", "--port", str(port), "--campaign", "inn", "--canon", "none",
+         "--campaigns", str(tmp_path)], cwd=ROOT, stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL)
+    try:
+        c = httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False, timeout=30)
+        for _ in range(600):
+            try:
+                c.get("/api/state")
+                break
+            except httpx.TransportError:
+                time.sleep(0.05)
+        with c.stream("GET", "/api/events") as r:
+            assert r.status_code == 200
+            lines = r.iter_lines()  # kept: a dropped iterator closes the stream
+            next(lines)
+            p.terminate()
+            p.wait(15)
+    finally:
+        p.kill()
+        p.wait()
