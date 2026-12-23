@@ -13,9 +13,10 @@ class AgentRegistry:
 
     def agents(self) -> list[str]:
         seen: list[str] = []
+        dead = {e.payload["character"] for e in self.log.active(["npc_death"])}
         for e in self.log.active([AGENT_PROMOTED]):
             c = e.payload["character"]
-            if c not in seen:
+            if c not in seen and c not in dead:
                 seen.append(c)
         return seen
 

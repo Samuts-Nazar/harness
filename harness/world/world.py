@@ -519,8 +519,10 @@ class World:
 
     def where(self, character: str, at: int | None = None) -> str | None:
         """Where a character is now: the place of their latest off-screen update once they have
-        arrived (None while in transit), else home."""
+        arrived (None while in transit, and for the dead), else home."""
         at = self.now if at is None else at
+        if character in self.eng.dead():
+            return None
         ups = [u for u in self.updates(character) if u.payload["from"] <= at]
         if ups:
             u = ups[-1]
@@ -549,8 +551,9 @@ class World:
                 if f:
                     out += [k.character for k in f.knowers if k.how == WITNESSED
                             and k.character in self.cast]
+        dead = self.eng.dead()
         return [c for c in dict.fromkeys(out)
-                if c not in sc.present and c not in self.collectives and c != PLAYER]
+                if c not in dead and c not in sc.present and c not in self.collectives and c != PLAYER]
 
     def _agent_job(self, c: str, start: int, end: int) -> tuple[Any, dict[str, Any]] | None:
         pend = self._pending_news(c, end)

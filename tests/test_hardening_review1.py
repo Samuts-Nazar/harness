@@ -130,3 +130,40 @@ def test_an_item_an_old_record_calls_the_players_can_still_be_removed():
     eng.apply_state_change(StateChange("bard", "equipment", "add", "the player's knife", True))
     eng.turn("I take my knife back.", speakers=[])
     assert not eng.live.snapshot().get("bard")
+
+
+# -- the dead stay dead ----------------------------------------------------------------------------
+def _old_man(eng):
+    spec = eng.fresh_npc(2, "northern", age=70)
+    eng.add_npc(spec)
+    return spec, eng.vitals.people[spec.id].death_t + 1
+
+
+def test_a_dead_person_does_nothing_off_screen():
+    import test_world as tw
+    eng, w, _ = tw.build({})
+    man, later = _old_man(eng)
+    w.cast[man.id] = w.here()
+    eng.agents.promote(man.id, eng.scene)
+    assert man.id in w._eligible(later) and w.where(man.id) == w.here()
+    assert eng.process_natural_deaths(later)
+    assert man.id not in w._eligible(later)
+    assert man.id not in eng.agents.agents()  # the plain off-screen updater
+    assert w.where(man.id) is None
+
+
+def test_a_dead_person_is_not_let_back_into_the_scene():
+    import test_scene_cast as sc
+    eng, prov, judge, _ = sc.make([], [])
+    man, later = _old_man(eng)
+    eng.scene_cast.source = None  # an invented person: no canon calendar
+    judge.rules["cast_plausible"] = True
+    eng.scene.time = later
+    assert eng.process_natural_deaths()
+    prov.script["narrator"] = [f"Біля стійки стоїть {man.name}.", "Дощ стукає у вікна."]
+    prov.script["extractor"] = [man.name, "none", "none", diff()]
+    res = eng.turn("*Озираюсь.*")
+    assert man.id not in eng.scene.present
+    assert res.narration == "Дощ стукає у вікна."
+    second = [str(m) for mod, m in prov.calls if mod == "narrator"][1]
+    assert f"{man.name} is not here" in second  # not "is dead": the player was not there for it

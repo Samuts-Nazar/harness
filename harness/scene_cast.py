@@ -255,6 +255,10 @@ class SceneCast:
             if cid is not None and cid in sc.present:
                 continue
             known = cid is not None and cid in eng.profiles
+            if known and cid in eng.dead():  # the narrator is not told why: the player may not know
+                drift.append(f"{eng.names.real(cid)} is not here")
+                rv.absent.append(m)
+                continue
             if known and cid in sc.outside:  # nearby: walks in
                 rv.admit.append(Admission("known", m, cid=cid))
                 continue
