@@ -117,3 +117,14 @@ def test_what_a_character_is_unaware_of_is_no_channel_of_theirs():
     assert "red doublet" in channels and "sleeping curse" not in channels
     assert "sleeping curse" in json.dumps(eng.knowledge_report("bard"))  # the debug view keeps it
 
+
+
+def test_an_old_line_still_has_what_was_heard_before_it():
+    eng, _ = make_engine({})
+    eng._utterance("bard", "The bridge is down.")
+    line = eng._utterance("innkeeper", "So the bridge is down.")
+    for i in range(eng.ctx.history_limit + 2):
+        eng._utterance("bard", f"La la {i}.")
+    heard = [i.text for i in knowledge.items_for(eng, "innkeeper", before=line.id)
+             if i.kind == knowledge.SEEN]
+    assert any("The bridge is down." in t for t in heard)

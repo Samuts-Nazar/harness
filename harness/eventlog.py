@@ -131,10 +131,14 @@ class EventLog:
         return None
 
     def recent_dialogue(
-        self, *, witnessed_by: str | None = None, limit: int = 10, include_narration: bool = False
+        self, *, witnessed_by: str | None = None, limit: int = 10, include_narration: bool = False,
+        before: int | None = None,
     ) -> list[Event]:
+        """The last `limit` lines and actions; `before`: the last ones before that event id."""
         types = [UTTERANCE, ACTION] + ([NARRATION] if include_narration else [])
         evs = self.active(types)
         if witnessed_by is not None:
             evs = [e for e in evs if witnessed_by in e.witnesses]
+        if before is not None:
+            evs = [e for e in evs if e.id < before]
         return evs[-limit:]

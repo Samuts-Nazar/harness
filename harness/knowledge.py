@@ -78,8 +78,8 @@ def items_for(eng: "Engine", character: str, before: int | None = None,
             continue
         add(NAME, f"knows that {eng.names.describe(subj)} is called {eng.names.real(subj)}",
             ev.payload["how"], ev.payload.get("source"), ev.game_time, ev.id)
-    seen = [e for e in eng.log.recent_dialogue(witnessed_by=character, limit=eng.ctx.history_limit)
-            if before is None or e.id < before]
+    seen = eng.log.recent_dialogue(witnessed_by=character, limit=eng.ctx.history_limit,
+                                   before=before)
     for e in seen:
         who = eng.names.real(e.payload.get("speaker") or e.payload.get("actor") or "")
         text = (f"{who} did: {e.payload['text']}" if e.type == ACTION and e.payload.get("actor")

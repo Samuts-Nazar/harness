@@ -2460,8 +2460,7 @@ class Engine:
         explanation = explanation.strip()
         # 1. a name the speaker had no channel to (certain: no judge needed)
         known = frozenset(self.names.known_map(npc, before=event_id))
-        before_ev = [e for e in self.log.recent_dialogue(witnessed_by=npc, limit=10)
-                     if e.id < event_id]
+        before_ev = self.log.recent_dialogue(witnessed_by=npc, limit=10, before=event_id)
         heard = "\n".join(e.payload["text"] for e in before_ev)
         leaked = self.names.unknown_mentioned(npc, text, heard, known)
         item: knowledge.Item | None = None
