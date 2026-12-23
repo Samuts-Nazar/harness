@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import random
 import re
@@ -865,6 +866,12 @@ class GameSoak(Soak):
         kw["mode"] = "game"
         super().__init__(*a, **kw)
         self.game = self._new_game()
+        # the turn's thread logs what it could not tell the player (a failure after the turn was
+        # told, e.g. in the views): no thread hook sees it
+        self.app_log = logging.Handler(logging.ERROR)
+        self.app_log.emit = lambda r: self.thread_errors.append(  # type: ignore[method-assign]
+            logging.Formatter().format(r))
+        logging.getLogger("app.game").addHandler(self.app_log)
 
     def _new_game(self) -> Game:
         first = [self.camp]
@@ -946,20 +953,17 @@ class GameSoak(Soak):
         if not lines:
             return
         ev = lines[-1] if self.rng.random() < 0.7 else self.rng.choice(lines)
-        try:
-            self.game.challenge(ev["event"], "він цього не знає")
-        except (ValueError, Refused):
-            self.ops["challenge_refused"] += 1
+        # any line on the page can be asked about: a refusal here is an error
+        out = self.game.challenge(ev["event"], "він цього не знає")
+        self.ops["challenge_" + out["verdict"]] += 1
 
     def gop_model_error(self) -> None:
-        world = [e for e in self.game.transcript if e["kind"] in ("narr", "npc", "npc_act")
-                 and e.get("event") is not None]
-        if not world:
+        page = self.game.transcript
+        told = [e for e in page[1:] if e["kind"] in ("player", "narr", "npc", "npc_act")]
+        if not told or told[-1]["kind"] == "player":  # nothing of the world since the player
             return
-        try:
-            self.game.model_error(world[-1]["event"], "не так")
-        except (ValueError, Refused):
-            self.ops["model_error_refused"] += 1
+        try:  # the last thing on the page can always be marked
+            self.game.model_error(told[-1]["event"], "не так")
         except RuntimeError as e:
             if "could not be" not in str(e):
                 raise
@@ -1034,9 +1038,11 @@ class GameSoak(Soak):
 
 
 def _story(transcript: list[dict]) -> list[tuple]:
-    """What the player said and what was said to them, without labels (names are learned later)."""
-    return [(e["kind"], e.get("event") if e["kind"] != "player" else None, e.get("text"))
-            for e in transcript if e["kind"] in ("player", "npc", "npc_act", "read")]
+    """The page: what the player said and what was told to them, without labels (names are learned
+    later)."""
+    return [(e["kind"], e.get("event") if e["kind"] != "player" else None,
+             " ".join(str(e.get("text")).split()), bool(e.get("cut")))
+            for e in transcript if e["kind"] != "intro"]
 
 
 def run(seed: int, turns: int, start: str = "default", mode: str = "engine",
@@ -1065,6 +1071,7 @@ def run(seed: int, turns: int, start: str = "default", mode: str = "engine",
             threading.excepthook = old_hook
             if mode == "game":
                 s.game.wait_idle(10)
+                logging.getLogger("app.game").removeHandler(s.app_log)
             s.eng.close()
 
 
