@@ -133,6 +133,11 @@ class InterruptionError(RuntimeError):
     """A retroactive interrupt outside the allowed window."""
 
 
+# payload keys that refer to other events (the world's: news, reaction, thread, sources, touched)
+_EVENT_REFS = frozenset({"notice_event", "intent_event", "utterance_event", "outcome_event",
+                         "news", "reaction", "thread", "sources", "touched"})
+
+
 class ExtractionRejected(RuntimeError):
     """The extractor never produced a valid diff; the turn was rolled back."""
 
@@ -572,10 +577,11 @@ class Engine:
         for i in sorted(ids):
             e = self.log.get(i)
             payload = dict(e.payload)
-            for key, table in (("fact_id", facts), ("notice_event", new), ("intent_event", new),
-                               ("utterance_event", new)):
-                if payload.get(key) in table:
-                    payload[key] = table[payload[key]]
+            for key, v in payload.items():  # every payload key that holds record ids
+                if key in _EVENT_REFS or key == "fact_id":
+                    table = facts if key == "fact_id" else new
+                    payload[key] = ([table.get(x, x) for x in v] if isinstance(v, list)
+                                    else table.get(v, v))
             if "admitted" in payload:
                 payload["admitted"] = [[new.get(a, a), c, o] for a, c, o in payload["admitted"]]
             if i == head:

@@ -74,3 +74,30 @@ def test_a_failed_narration_rewrite_puts_its_observable_actions_back():
     assert [e.payload["text"] for e in acts] == [drawn]
     assert acts[0].cause_id == eng.last_world_output().id
     assert [f.content for f in eng.facts.visible_to("innkeeper", 10**6)] == ["The bard drew a sword"]
+
+
+# -- a correction that failed: the news of the restored output is the same news -------------------
+def test_a_failed_correction_does_not_make_the_same_news_twice():
+    import test_world as tw
+    from harness.world import news as nw
+
+    eng, w, prov = tw.build({"authority_reaction": tw.R_PATROL, "authority_escalate": False})
+    ev = eng._event("narration", [], {"text": "The roof of the tavern falls in."}, witnesses=[])
+    fid = eng.facts.add_campaign(
+        "The tavern roof fell in", source_event_id=ev.id, game_time=eng.scene.time,
+        location=eng.scene.location, notability=0.9,
+        knowers=[(PLAYER, "witnessed"), ("innkeeper", "witnessed")])
+    w.register_news([fid])
+    w.tick(eng.scene.time + 180)
+
+    def count():
+        return {t: len(eng.log.active([t])) for t in (
+            nw.WORLD_NEWS, nw.NEWS_VERSION, nw.WORLD_REACTION, nw.WORLD_ARRIVAL)}
+    before = count()
+    assert before[nw.NEWS_VERSION] and before[nw.WORLD_REACTION]
+    prov.script["narrator"] = [ProviderError("down")]
+    with pytest.raises(ProviderError):
+        eng.model_error(ev.id, "no")
+    assert count() == before
+    w.resolve(eng.scene.time, kinds=("authority",))
+    assert count() == before, "the guard heard of it and marched out a second time"
