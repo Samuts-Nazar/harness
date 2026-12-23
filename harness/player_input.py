@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass
 
 ACTION, SPEECH = "action", "speech"
+_CLOSING = (".", ",", ";", ":")  # punctuation left beside an action; «?» or «...» are speech
 
 
 @dataclass(frozen=True)
@@ -30,7 +31,7 @@ def split_input(text: str) -> list[Part]:
     inside = False
     for chunk in re.split(r"\*+", text):
         t = chunk.strip()
-        if t:
+        if t and not (not inside and t in _CLOSING):  # «*сідаю*.» says nothing
             parts.append(Part(ACTION if inside else SPEECH, t))
         inside = not inside
     return parts

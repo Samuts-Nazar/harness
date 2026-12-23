@@ -293,3 +293,8 @@ def test_close_applies_a_pending_slow_lane(tmp_path):
     again = Engine.open_campaign("c", FakeProvider(), root=tmp_path)
     assert "The well is dry" in [f.content for f in again.facts.visible_to("innkeeper", 10**6)]
     again.close()
+
+
+def test_a_split_action_with_a_closing_full_stop_is_not_speech():
+    assert [p.kind for p in split_input("*I sit down*.")] == ["action"]
+    assert [p.text for p in split_input("*I look at him* ?")] == ["I look at him", "?"]
