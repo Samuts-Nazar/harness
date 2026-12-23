@@ -383,6 +383,8 @@ class Engine:
         self._slow_lock = threading.RLock()
         self.slow_failure: BaseException | None = None
         self.after_settle: list[Callable[[], None]] = []  # run after the slow lane (the world)
+        # takes back what the world did for the running turn (a trip, a wait), if the turn fails
+        self.undo_turn: Callable[[], None] | None = None
         self.assistant_calls: list[str] = []  # turn assistant calls: never inside a turn's counts
         self.llm_calls: list[str] = []  # role of every model call attempt (harness/decisions.py)
         self.last_decisions: DecisionCount | None = None  # of the last settled turn, failed or not
@@ -2306,6 +2308,7 @@ class Engine:
                 for hook in list(self.after_settle):
                     hook()
                 self.after_settle.clear()
+                self.undo_turn = None  # the turn stands
             except Exception as e:  # noqa: BLE001 - the turn is undone, the caller decides
                 sc.time = real_time
                 for ev in slow.turn_events:
@@ -2313,6 +2316,9 @@ class Engine:
                 self._unadmit(slow.admitted)  # people the narration brought in (task LD-9)
                 sc.time = slow.time - slow.read_minutes  # the turn's minutes did not happen
                 self.after_settle.clear()
+                undo, self.undo_turn = self.undo_turn, None
+                if undo is not None:
+                    undo()
                 self.refresh_memory()
                 self.slow_failure = e
                 self._note("slow_lane_failed", error=repr(e)[:200])

@@ -120,6 +120,33 @@ class WorldTurn:
     news: list[int] = field(default_factory=list)
 
 
+class _Undo:
+    """Takes back what the world did for one turn that failed: its events before the scene turn and
+    in the catch-up after it (the scene turn's own are the engine's to take back), and the scene
+    as it was. Made before the world does anything; harmless when called twice."""
+
+    def __init__(self, world: "World", first: int) -> None:
+        sc = world.eng.scene
+        self.world, self.first = world, first  # `first`: the last log id before the turn
+        self.scene = sc.location, sc.present, sc.outside, sc.time
+        self.places = set(world.map.places)
+        self.before: set[int] | None = None  # event ids; None: the scene turn has not begun
+        self.after: int | None = None  # the last log id before the catch-up
+
+    def __call__(self) -> None:
+        eng, wmap = self.world.eng, self.world.map
+        for e in eng.log.active():
+            if e.id > self.first and (self.before is None or e.id in self.before
+                                      or (self.after is not None and e.id > self.after)):
+                eng.log.rollback(e.id, "turn failed")
+        sc = eng.scene
+        sc.location, sc.present, sc.outside, sc.time = self.scene
+        for pid in set(wmap.places) - self.places:  # added for a canon event of the turn
+            del wmap.places[pid]
+            wmap.edges.pop(pid, None)
+        eng.refresh_memory()
+
+
 class World:
     def __init__(self, engine: Any, wmap: WorldMap, *,
                  collectives: Sequence[Collective] | None = None,
@@ -1014,13 +1041,25 @@ class World:
     def play(self, text: str, *, defer_slow: bool = False, **turn_kw: Any) -> WorldTurn:
         """One player turn in the world: interpret it, travel or wait if it says so, let the people
         here hear what has reached them, run the scene turn, register what became news, and let
-        the world catch up for the minutes the turn took."""
+        the world catch up for the minutes the turn took. A turn that fails, in the slow lane too,
+        takes all of it back."""
         eng = self.eng
         if eng.ended:
             from ..outcome import CampaignEnded
             raise CampaignEnded("the player character is dead; the campaign is read-only")
         eng._settle_for_next_turn()  # the world below needs the last turn's facts and news
         first = max((e.id for e in eng.log.active()), default=0)
+        undo = _Undo(self, first)
+        try:
+            return self._play(text, undo, defer_slow, turn_kw)
+        except Exception:
+            eng.undo_turn = None
+            undo()
+            raise
+
+    def _play(self, text: str, undo: "_Undo", defer_slow: bool, turn_kw: dict[str, Any]
+              ) -> WorldTurn:
+        eng, first = self.eng, undo.first
         plan = self.interpret(text)
         wt = WorldTurn(None, plan, first_event=first)
         moved = plan.move != clk.STAY and plan.move in self.map.places
@@ -1043,21 +1082,26 @@ class World:
         if moved or plan.wait != clk.NO_WAIT:
             turn_minutes = min(turn_minutes, 5)
         saved, eng.minutes_per_turn = eng.minutes_per_turn, turn_minutes
+        undo.before = {e.id for e in eng.log.active() if e.id > first}
+        eng.undo_turn = undo
         try:
-            wt.result = eng.turn(text, defer_slow=defer_slow, **turn_kw)
+            wt.result = eng.turn(text, defer_slow=True, **turn_kw)
         finally:
             eng.minutes_per_turn = saved
 
         def after() -> None:  # the slow lane of the world: what became news, the catch-up
+            undo.after = max(e.id for e in eng.log.active())
             wt.news = self.register_news(wt.result.fact_ids)
             stop = self.tick(eng.scene.time, interruptible=True)
             wt.interrupted_by = wt.interrupted_by or stop
             self.refresh_place()
 
-        if defer_slow:
-            eng.after_settle.append(after)
-        else:
-            after()
+        eng.after_settle.append(after)
+        if not defer_slow:
+            eng.settle()
+            failure, eng.slow_failure = eng.slow_failure, None
+            if failure is not None:
+                raise failure
         return wt
 
     # -- the debug view ("світ") ----------------------------------------------------------------
