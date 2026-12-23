@@ -32,16 +32,40 @@ def _chunk_error(j: dict) -> str | None:  # type: ignore[type-arg]
         e = j["error"]
         return str(e.get("message", e)) if isinstance(e, dict) else str(e)
     for c in j.get("choices") or []:
-        if c.get("finish_reason") == "error":
+        if isinstance(c, dict) and c.get("finish_reason") == "error":
             return "finish_reason=error"
     return None
+
+
+def _content(j: object, model: str) -> str:
+    """The reply text of a 200 answer (null content is an empty reply). Anything else without a
+    message is a failed call, so the engine can try the role's fallback."""
+    try:
+        out = j["choices"][0]["message"]["content"] or ""  # type: ignore[index]
+    except (KeyError, IndexError, TypeError) as e:
+        raise ProviderError(f"{model}: no choices in the answer {str(j)[:200]!r}") from e
+    if not isinstance(out, str):
+        raise ProviderError(f"{model}: the message content is not text")
+    return out
+
+
+def _lines(resp: httpx.Response) -> Iterator[str]:
+    """Lines of an event stream, split at newlines only. `Response.iter_lines` also splits at
+    U+2028 and U+0085, which may stand unescaped inside a chunk's JSON."""
+    buf = ""
+    for text in resp.iter_text():
+        *done, buf = (buf + text).split("\n")
+        for line in done:
+            yield line.rstrip("\r")
+    if buf:
+        yield buf.rstrip("\r")
 
 
 def _sse_deltas(resp: httpx.Response, model: str,
                 usage: list[dict]) -> Iterator[str]:  # type: ignore[type-arg]
     """The content deltas of an OpenAI-style SSE stream; a chunk's `usage` is appended to `usage`.
     A mid-stream error under HTTP 200 raises ProviderError."""
-    for line in resp.iter_lines():
+    for line in _lines(resp):
         if not line.startswith("data:"):  # also skips ": OPENROUTER PROCESSING" comments
             continue
         data = line[5:].strip()
@@ -51,12 +75,15 @@ def _sse_deltas(resp: httpx.Response, model: str,
             j = json.loads(data)
         except json.JSONDecodeError:
             continue
+        if not isinstance(j, dict):
+            continue
         if (err := _chunk_error(j)) is not None:
             raise ProviderError(f"{model}: {err}")
         if j.get("usage"):  # the final chunk carries usage
             usage.append(j["usage"])
         choices = j.get("choices") or []
-        delta = (choices[0].get("delta") or {}).get("content") if choices else None
+        first = choices[0] if choices else None
+        delta = (first.get("delta") or {}).get("content") if isinstance(first, dict) else None
         if delta:
             yield delta
 
@@ -106,10 +133,12 @@ class OpenRouterProvider:
             j = r.json()
         except (httpx.HTTPError, ValueError) as e:
             raise ProviderError(f"{model}: {e}") from e
+        if not isinstance(j, dict):
+            raise ProviderError(f"{model}: the answer is not a JSON object")
         self.spend.add(j.get("usage"))  # usage is returned on every response
         if (err := _chunk_error(j)) is not None:
             raise ProviderError(f"{model}: {err}")
-        return j["choices"][0]["message"]["content"] or ""
+        return _content(j, model)
 
     def stream(self, model: str, messages: Messages) -> Iterator[str]:
         check_model(model)
@@ -227,12 +256,11 @@ class LocalProvider:
                 j = r.json()
             except (httpx.HTTPError, ValueError) as e:
                 raise self._fail(model, e) from e
+        if not isinstance(j, dict):
+            raise ProviderError(f"{model} ({self.url}): the answer is not a JSON object")
         if (err := _chunk_error(j)) is not None:
             raise ProviderError(f"{model}: {err}")
-        try:
-            out = j["choices"][0]["message"]["content"] or ""
-        except (KeyError, IndexError, TypeError) as e:
-            raise ProviderError(f"{model} ({self.url}): no choices in the answer {str(j)[:200]!r}") from e
+        out = _content(j, model)
         self.spend.add(None)  # counts the call; the cost is 0
         return out
 
