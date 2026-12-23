@@ -233,6 +233,10 @@ class Names:
                 text = self._pattern(c).sub(self.label(c), text)
         return text
 
+    def named(self, cid: str, text: str) -> bool:
+        """Does `text` name `cid`: the name as a word of its own, in any case form."""
+        return bool(self._pattern(cid).search(text))
+
     def replace(self, cid: str, text: str, with_: str) -> str:
         """`text` with every form of `cid`'s name written as `with_`."""
         return self._pattern(cid).sub(lambda _m: with_, text)

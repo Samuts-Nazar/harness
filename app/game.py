@@ -307,11 +307,12 @@ class Game:
             if cid is None:
                 continue
             p = eng.profiles[cid]
-            keys = [k.lower() for k in (p.name, p.appearance) if k]
+            look = (re.compile(r"(?<!\w)" + re.escape(p.appearance), re.IGNORECASE)
+                    if p.appearance else None)
             hidden = not eng.names.knows(PLAYER, cid)
             facts = []
             for text in raw:
-                if not any(k in text.lower() for k in keys):
+                if not (eng.names.named(cid, text) or (look and look.search(text))):
                     continue
                 shown = eng.ctx.mask(PLAYER, text).rstrip(".") + "."
                 if hidden and p.name.lower() in shown.lower():
