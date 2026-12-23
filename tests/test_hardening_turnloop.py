@@ -4,6 +4,7 @@ import pytest
 from harness.judge import FakeJudge
 from harness.models import ACTION as ACTION_EVENT, INTERRUPTION, PLAYER, UTTERANCE
 from harness.pipeline import ExtractionRejected
+from harness.providers import ProviderError
 from harness.streaming import InterruptHandle
 from conftest import change, diff, fact, make_engine
 
@@ -159,3 +160,20 @@ def test_a_replacement_line_keeps_its_speech_and_beats(replace_it):
     mine = [a for a in eng.log.active([ACTION_EVENT]) if a.payload.get("by") == "innkeeper"]
     assert [a.cause_id for a in mine] == [new.id]
     assert "glanced at the door" in mine[0].payload["text"]
+
+
+# -- a correction that was made does not fail on its bookkeeping --------------------------------
+@pytest.mark.parametrize("correct", ["cut", "model_error", "narration"])
+def test_a_correction_stands_when_the_extractor_is_unreachable(correct):
+    eng, _ = make_engine(_script(lines=(LINE, "Nothing."),
+                                 extractor=[diff(), ProviderError("down"), diff()]))
+    if correct == "narration":
+        res = eng.turn("hello", speakers=[])
+        old = eng.last_world_output()
+        assert eng.model_error(old.id, "wrong").new_event == eng.last_world_output().id
+        return
+    res = eng.turn("hello", speakers=["innkeeper"])
+    old = res.utterances[0]
+    new = (eng.interrupt_retroactive(2).id if correct == "cut"
+           else eng.model_error(old.id, "wrong").new_event)
+    assert new == eng.log.last_npc_utterance().id != old.id

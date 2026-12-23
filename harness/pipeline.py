@@ -1173,6 +1173,14 @@ class Engine:
             self._attitude_apply(job, got)
         return ids
 
+    def _extract_correction(self, key: str, text: str, ev: Event, note: str) -> None:
+        """Records from a corrected output. The correction is already in the log, so a failure
+        here (a rejected diff, an unreachable model) is noted and only costs the records."""
+        try:
+            self._commit(self._extract([(key, text)]), {key: ev})
+        except Exception as e:  # noqa: BLE001
+            self._note(note, event=ev.id, error=repr(e)[:200])
+
     # -- live state and its perception ---------------------------------
     def _apply_change(self, ch: StateChange, cause: Event, *,
                       defer: list[_Job] | None = None) -> Event:
@@ -2428,10 +2436,7 @@ class Engine:
             kept = self._write_line(npc, sr.spoken_text, [], lambda e: self._carry_leaks(leaks, e),
                                     interrupted=True, replaces=last.id)
             self._record_interruption(kept, sr)
-            try:
-                self._commit(self._extract([(npc, sr.spoken_text)]), {npc: kept})
-            except ExtractionRejected:
-                pass  # keep the cut; simply record no facts from the kept part
+            self._extract_correction(npc, sr.spoken_text, kept, "kept_line_not_extracted")
             self.refresh_memory()
         finally:
             self._rejudge(reverted)
@@ -2599,10 +2604,7 @@ class Engine:
             raise
         new = self._event(NARRATION, [], {"text": text, "replaces": old.id, "regenerated": True},
                           witnesses=[], notability=0.4)
-        try:
-            self._commit(self._extract([("narration", text)]), {"narration": new})
-        except ExtractionRejected:
-            self._note("regenerated_narration_not_extracted", event=new.id)
+        self._extract_correction("narration", text, new, "regenerated_narration_not_extracted")
         self.refresh_memory()
         res.regenerated, res.text, res.new_event = True, text, new.id
 
@@ -2714,10 +2716,7 @@ class Engine:
         new = self._write_line(
             npc, text, [], lambda e: self._record_leak(prep.view if prep is not None else None, e),
             replaces=old.id, regenerated=True)
-        try:
-            self._commit(self._extract([(npc, text)]), {npc: new})
-        except ExtractionRejected:
-            self._note("regenerated_line_not_extracted", event=new.id)
+        self._extract_correction(npc, text, new, "regenerated_line_not_extracted")
         self.refresh_memory()
         res.regenerated, res.text, res.new_event = True, text, new.id
 
