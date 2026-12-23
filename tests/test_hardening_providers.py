@@ -6,7 +6,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import httpx
 import pytest
 
-from harness.judge import DecisionJudge, yes_no_q
+from harness.evalkit.replay import Cassette, RecordingJudge, ReplayJudge
+from harness.judge import DecisionJudge, Judge, JudgeError, yes_no_q
 from harness.policy import set_catalog
 from harness.providers import LocalProvider, OpenRouterProvider, ProviderError
 
@@ -98,3 +99,28 @@ def test_a_key_with_a_stray_newline_is_sent_clean_and_never_quoted_in_an_error(s
     j.ask([], {"q": yes_no_q("?", tag="t")})
     assert seen == ["Bearer sk-secret-123"] * 2
 
+
+@pytest.mark.parametrize("body", [[], "text", 5, {"answers": None}, {"answers": {"q": None}},
+                                  {"answers": {"q": {}}}, {"usage": "x", "answers": {}}])
+def test_a_malformed_decision_answer_is_a_judge_error(body):
+    """Only JudgeError reaches the backup judge."""
+    j = DecisionJudge("sk-test", "typesafe/jev-1.13", retries=0,
+                      client=_client(lambda req: httpx.Response(200, json=body)))
+    with pytest.raises(JudgeError):
+        j.ask([], {"q": yes_no_q("?", tag="t")})
+
+
+def test_a_recorded_judge_failure_replays_as_the_same_failure(tmp_path):
+    """The engine survives a JudgeError; the replay of such a run must fail the same way."""
+    class Broken(Judge):
+        def ask(self, state, questions):
+            raise JudgeError("down")
+
+    cas = Cassette(tmp_path / "c.jsonl", {"turns": []})
+    qs = {"q": yes_no_q("?", tag="t")}
+    with pytest.raises(JudgeError):
+        RecordingJudge(Broken(), cas).ask(["s"], qs)
+    replay = ReplayJudge(tmp_path / "c.jsonl")
+    with pytest.raises(JudgeError, match="down"):
+        replay.ask(["s"], qs)
+    assert replay.misses == []

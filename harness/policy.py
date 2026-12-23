@@ -198,8 +198,8 @@ class Spend:
     def add(self, usage: dict | None) -> None:  # type: ignore[type-arg]
         with self._lock:
             self.calls += 1
-            self.total += float((usage or {}).get("cost") or 0)
-            u = usage or {}
+            u = usage if isinstance(usage, dict) else {}
+            self.total += float(u.get("cost") or 0)
             det = u.get("prompt_tokens_details") or {}
             self.prompt_tokens += int(u.get("prompt_tokens") or 0)
             self.cached_tokens += int(det.get("cached_tokens") or 0)

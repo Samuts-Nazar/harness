@@ -155,7 +155,7 @@ class DecisionJudge(Judge):
             j = r.json()
             self.spend.add(j.get("usage"))
             answers = j["answers"]
-        except (httpx.HTTPError, KeyError, ValueError) as e:
+        except (httpx.HTTPError, KeyError, TypeError, AttributeError, ValueError) as e:
             raise JudgeError(f"{self.model} call failed: {e}") from e
         try:
             return {n: _jev_judgment(q, answers[n], self.model) for n, q in questions.items()}

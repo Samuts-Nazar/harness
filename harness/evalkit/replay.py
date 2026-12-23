@@ -23,7 +23,7 @@ from collections import defaultdict, deque
 from pathlib import Path
 from typing import Any, Iterator, Mapping, Sequence
 
-from ..judge import Judge, Judgment, Question
+from ..judge import Judge, JudgeError, Judgment, Question
 from ..providers import Messages, ProviderError
 
 
@@ -157,10 +157,14 @@ class RecordingJudge(Judge):
         self.inner, self.cassette = inner, cassette
 
     def ask(self, state: Sequence[str], questions: Mapping[str, Question]) -> dict[str, Judgment]:
-        got = self.inner.ask(state, questions)
-        self.cassette.write({"k": "j", "key": key_judge(state, questions),
-                             "tags": sorted({q.tag for q in questions.values()}),
-                             "out": {n: _jdict(j) for n, j in got.items()}})
+        rec: dict[str, Any] = {"k": "j", "key": key_judge(state, questions),
+                               "tags": sorted({q.tag for q in questions.values()})}
+        try:
+            got = self.inner.ask(state, questions)
+        except JudgeError as e:  # recorded, then raised again (the engine carries on)
+            self.cassette.write({**rec, "err": str(e)[:200]})
+            raise
+        self.cassette.write({**rec, "out": {n: _jdict(j) for n, j in got.items()}})
         return got
 
 
@@ -197,5 +201,7 @@ class ReplayJudge(Judge):
                 self._all.remove(r)
                 self._by_key[r["key"]].remove(r)
                 self.misses.append({"tags": tags, "used": "next of the same tags"})
+        if "err" in r:
+            raise JudgeError(r["err"])
         out = {n: _judgment(d) for n, d in r["out"].items()}
         return {n: out.get(n) or next(iter(out.values())) for n in questions}
