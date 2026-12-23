@@ -6,6 +6,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import httpx
 import pytest
 
+from app.campaigns import Stack
+from app.stacks import fake_stack
+from harness.evalkit import session
 from harness.evalkit.replay import Cassette, RecordingJudge, ReplayJudge
 from harness.judge import DecisionJudge, Judge, JudgeError, yes_no_q
 from harness.policy import set_catalog
@@ -124,3 +127,30 @@ def test_a_recorded_judge_failure_replays_as_the_same_failure(tmp_path):
     with pytest.raises(JudgeError, match="down"):
         replay.ask(["s"], qs)
     assert replay.misses == []
+
+
+def test_a_turn_error_is_reported_on_its_own_session_row_only(tmp_path):
+    stack = fake_stack()
+    inner, broken = stack.provider, []
+
+    class Flaky:
+        parallel_ok = False
+
+        def complete(self, model, messages):
+            if broken:
+                raise RuntimeError("boom")
+            return inner.complete(model, messages)
+
+        def stream(self, model, messages):
+            yield self.complete(model, messages)
+
+    stack = Stack(Flaky(), stack.judge, stack.models, stack.spend, stack.live)
+
+    class Turns(list):   # the provider breaks for the second turn only
+        def __iter__(self):
+            for i, text in enumerate(list.__iter__(self)):
+                broken[:] = [True] if i == 1 else []
+                yield text
+
+    _, rows = session.play(stack, Turns(["Сідаю біля стійки.", "Замовляю пива.", "Дякую."]), tmp_path)
+    assert [bool(r["error"]) for r in rows] == [False, True, False], rows

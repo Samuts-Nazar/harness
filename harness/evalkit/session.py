@@ -38,12 +38,15 @@ def play(stack: Stack, turns: Sequence[str], root: Path | str, *, timeout: float
                                         seed=SEED, dialogue=dialogue), pace=0.0,
                 suggestions=False)
     rows: list[dict[str, Any]] = []
+    seen = 0   # the last event of the turns before: an error belongs to its own turn
     for i, text in enumerate(turns, 1):
         t0 = time.monotonic()
         game.start_turn(text)
         game.wait_idle(timeout)
         d = game.debug
-        err = next((e for e in game.events_after(0) if e["type"] in ("error", "retract")), None)
+        new = game.events_after(seen)
+        seen = max([seen, *(e["seq"] for e in new)])
+        err = next((e for e in new if e["type"] in ("error", "retract")), None)
         rows.append({"turn": i, "error": err and err.get("message"), "wall_s": round(time.monotonic() - t0, 2),
                      "first_word_s": d.get("timing", {}).get("first_word_s"),
                      "fast_s": d.get("timing", {}).get("total_s"),
