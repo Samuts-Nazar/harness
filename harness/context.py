@@ -434,7 +434,8 @@ class ContextBuilder:
         if stakes == "low":
             snap = self.live.snapshot()
             if any(items.is_observable(el, snap) and DANGER.search(item)
-                   for c in scene.present for (_, item), el in snap.get(c, {}).items()):
+                   for c in scene.present for (cat, item), el in snap.get(c, {}).items()
+                   if cat in ("equipment", "inventory")):  # a "drawn" face is no weapon
                 stakes = "high"
         return Situation(power, audience, stakes)
 

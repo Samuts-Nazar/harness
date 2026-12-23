@@ -1,12 +1,15 @@
 """Character portraits task 2: the portrait slice enters the NPC prompt in place of the flat
 profile's core and manner notes; the binding survives a reopened campaign; copying an example
 line into play is logged."""
+import pytest
+
 from conftest import diff
 from harness.judge import FakeJudge
 from harness.models import PLAYER, CharacterProfile, Scene
 from harness.pipeline import Engine, ModelConfig
 from harness.portrait import Portrait, Stance, Switch, copy_overlap
 from harness.providers import FakeProvider
+from harness.state import StateChange
 from harness.style import Style
 
 DOES = "Tests the visitor with a concrete question about the body before any talk of price."
@@ -177,3 +180,14 @@ def test_a_broken_portrait_file_does_not_stop_the_engine(monkeypatch):
     assert e.ctx.portraits == {}
     note = next(n for n in e.devlog if n["kind"] == "portraits_failed")
     assert "broken.yaml" in note["error"]
+
+
+@pytest.mark.parametrize("category, item, stakes", [
+    ("equipment", "drawn steel sword", "high"),
+    ("appearance", "drawn, tired face", "low"),      # a face is not a weapon
+    ("injury", "drawn and pale from blood loss", "low"),
+])
+def test_only_a_weapon_out_raises_the_stakes(category, item, stakes):
+    e = eng()
+    e.apply_state_change(StateChange("inn", category, "add", item, True))
+    assert e.ctx.situation("yen", e.scene).stakes == stakes
