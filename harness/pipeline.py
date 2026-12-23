@@ -2951,6 +2951,8 @@ class Engine:
                                          "cause": "natural", "text": f"{who.name} died of old age"})
             knowers = [(c, WITNESSED, None) for c in self.scene.present
                        if v.character in self.scene.present and c != v.character]
+            # a fact nobody knows is the narrator's own scenery: a death far away is not that
+            knowers = knowers or [(v.character, WITNESSED, None)]
             self.facts.add_campaign(f"{who.name} died of natural causes at the age of "
                                     f"{v.age(v.death_t)}", source_event_id=ev.id,
                                     game_time=ev.game_time, location=self.scene.location,

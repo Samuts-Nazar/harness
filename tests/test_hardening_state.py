@@ -221,3 +221,13 @@ def test_a_search_finds_words_with_any_apostrophe(term):
     lines = ["Його сім’я і пам’ять.", "Інше."]
     assert grep_lines(lines, [term], context_lines=0)
     assert grep_lines([x.replace("’", "'") for x in lines], [term], context_lines=0)
+
+
+def test_the_narrator_does_not_hear_of_a_death_far_away():
+    from harness.npcgen import Vitals
+
+    eng, _ = make_engine({}, present=(PLAYER, "bard"))
+    eng.vitals.register(Vitals("innkeeper", "northern", "m", -70 * 360 * 1440, 10))
+    eng.scene.time = 20
+    assert eng.process_natural_deaths()
+    assert "died of natural causes" not in text_of(eng.ctx.narrator(eng.scene, "I wait."))
