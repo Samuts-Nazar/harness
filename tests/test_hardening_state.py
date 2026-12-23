@@ -211,3 +211,13 @@ def test_an_item_is_not_resolved_by_a_part_of_a_word():
     assert items.resolve("monkey", "bard", state) == "item:monkey-figurine"
     apply(state, StateChange("bard", "inventory", "add", "key", id="item:key"))
     assert items.resolve("monkey box", "bard", state) is None
+
+
+# -- reading ----------------------------------------------------------------------------
+@pytest.mark.parametrize("term", ["сім'я", "сім’я", "пам'ять"])
+def test_a_search_finds_words_with_any_apostrophe(term):
+    from harness.readable import grep_lines
+
+    lines = ["Його сім’я і пам’ять.", "Інше."]
+    assert grep_lines(lines, [term], context_lines=0)
+    assert grep_lines([x.replace("’", "'") for x in lines], [term], context_lines=0)

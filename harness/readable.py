@@ -200,6 +200,9 @@ def expand_terms(llm: Any, request: str) -> list[str]:
 
 
 # -- grep ----------------------------------------------------------------------------------------
+_APOSTROPHE = re.compile("['’ʼ‘`]")  # a book and a model write it differently
+
+
 def _word_re(word: str) -> str:
     """A word with its Ukrainian case endings: the stem (one ending cut from words of four or
     more letters, at least three letters left) followed by any ending, as `Glossary` matches
@@ -211,7 +214,7 @@ def _word_re(word: str) -> str:
             if w.endswith(e) and len(w) - len(e) >= 3:
                 stem = w[: -len(e)]
                 break
-    return re.escape(stem) + _END_RE
+    return _APOSTROPHE.sub(lambda _m: _APOSTROPHE.pattern, re.escape(stem)) + _END_RE
 
 
 def term_pattern(term: str) -> re.Pattern[str]:
