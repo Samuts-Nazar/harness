@@ -2,7 +2,7 @@
 import pytest
 
 from harness.judge import FakeJudge
-from harness.models import INTERRUPTION, PLAYER, UTTERANCE
+from harness.models import ACTION as ACTION_EVENT, INTERRUPTION, PLAYER, UTTERANCE
 from harness.pipeline import ExtractionRejected
 from harness.streaming import InterruptHandle
 from conftest import change, diff, fact, make_engine
@@ -94,3 +94,46 @@ def test_failed_slow_lane_drops_the_passer_by_it_made():
     with pytest.raises(ExtractionRejected):
         eng.turn("*Озираюсь.*")
     assert set(eng.profiles) == before and eng.scene.present == (PLAYER, "horst")
+
+
+# -- a line that was never said leaves no line in the log --------------------------------------
+def test_a_cut_before_the_first_word_keeps_the_last_said_line_correctable():
+    eng, _ = make_engine(_script(lines=("Short line.", "Never heard words.", "Again.")))
+    h = InterruptHandle()
+
+    def on_word(npc, w):
+        if w == "line.":
+            h.request()
+
+    res = eng.turn("hello", speakers=["innkeeper", "bard"], handle=h, on_word=on_word)
+    assert res.interrupted
+    assert [u.payload["speaker"] for u in res.utterances] == ["innkeeper"]
+    assert eng.last_world_output().id == res.utterances[0].id
+    assert [e.payload["text"] for e in eng.intents.pending("bard")] == ["Never heard words."]
+    assert not eng.log.active([INTERRUPTION]), "nobody was heard to be cut off"
+    assert eng.model_error(res.utterances[0].id, "not like that").regenerated
+
+
+def test_an_empty_model_answer_is_not_a_spoken_line():
+    eng, _ = make_engine(_script(lines=("",)))
+    res = eng.turn("hello", speakers=["innkeeper"])
+    assert res.utterances == [] and eng.log.last_npc_utterance() is None
+
+
+def test_a_cut_in_while_a_gesture_is_written_writes_no_gesture():
+    import test_exchange as ex
+
+    eng, prov, _ = ex.make(["Киває."], ["horst"], ["gesture"])
+    ex.seed(eng)
+    h, real = InterruptHandle(), prov.complete
+
+    def complete(model, messages):
+        if model == "npc":
+            h.request()
+        return real(model, messages)
+
+    prov.complete = complete
+    res = eng.turn("Ну?", handle=h)
+    assert res.interrupted and res.stop_reason == "interrupted"
+    assert res.exchange == [] and not [e for e in eng.log.active([ACTION_EVENT])
+                                       if e.payload.get("gesture")]

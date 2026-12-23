@@ -1644,6 +1644,10 @@ class Engine:
             prep = self._prep_npc(nxt)
             text = self._shaped_line(prep, shape, word_bounds(shape, self.world_profile), beat)
             if shape is Shape.GESTURE:
+                if handle is not None and handle.requested:  # cut in while it was being written
+                    result.stop_reason, result.interrupted = "interrupted", True
+                    self._note("exchange_interrupted", steps=step)
+                    return
                 if not text:
                     self._note("silence", npc=nxt, step=step + 1, why="no action came back")
                     result.exchange.append(("silence", nxt, ""))
@@ -1668,6 +1672,13 @@ class Engine:
             said[nxt] = said.get(nxt, 0) + 1
             sr = self._deliver(nxt, prep, text, result, turn_events, sources, segments, handle,
                                on_word, key=nxt if said[nxt] == 1 else f"{nxt}~{said[nxt]}")
+            if not sr.spoken_text:  # nothing was said: see `_deliver`
+                if sr.interrupted:
+                    result.stop_reason = "interrupted"
+                    return
+                result.exchange.append(("silence", nxt, ""))
+                lines.append(f"[{name} says nothing]")
+                continue
             result.exchange.append(("line", nxt, sr.spoken_text))
             lines.append(f"{name}: {sr.spoken_text}")
             if sr.interrupted:
@@ -1681,8 +1692,19 @@ class Engine:
                  ) -> StreamResult:
         """Stream an NPC line to the player and write its events (main thread): the utterance
         (only the delivered words), names learned from it, the NPC's own beats as actions, the
-        interruption if the handle fired. `key`: the extractor segment (default: the NPC id)."""
+        interruption if the handle fired. `key`: the extractor segment (default: the NPC id).
+        A line of which not one word was said (empty, or the player cut in before it began) is not
+        written; what the NPC was about to say stays its private intent."""
         sc = self.scene
+        if handle is not None and handle.requested:
+            result.interrupted = True
+            tail = tuple(text.split())
+            if tail:
+                turn_events.append(self.intents.set(npc, " ".join(tail), sc))
+            return StreamResult((), tail, True)
+        if not text.strip():
+            self._note("empty_line", npc=npc)
+            return StreamResult((), (), False)
         for notice, _ in prep.mem.noticed:  # surfaced now, so not again next turn
             turn_events.append(self.notices.mark_shown(notice, sc))
         cb = (lambda w, n=npc: on_word(n, w)) if on_word else None
