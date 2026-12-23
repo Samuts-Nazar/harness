@@ -126,29 +126,33 @@ def test_correction_gives_up_after_the_wait():
 def test_stream_and_state_answer_while_slow_translations_run():
     g = make()
     g.eng._utterance("horst", "Раніше.")  # not the first turn of the scene (that one is narrated)
-    started, gate = threading.Event(), threading.Event()
+    started, gate, returned = threading.Event(), threading.Event(), threading.Event()
+    hold_slow = threading.Event()
     calls: list[int] = []
 
     def slow_translate(texts):
         calls.append(len(texts))
         started.set()
         gate.wait(10)
+        returned.set()
         return list(texts)
+    # the fake slow lane takes milliseconds: held here, or the whole turn (views included) may
+    # be over before this thread sees it idle or swaps the translator
+    slow_settle(g, hold_slow)
     g.start_turn("Що кажете?")
     in_slow_lane(g)
     g.camp.translate = slow_translate
+    hold_slow.set()
     try:
         assert started.wait(10), "the views were never computed"
-        t0 = time.monotonic()
         g.events_after(0)
         g.state()
         g.cast()
         g.people()
-        assert time.monotonic() - t0 < 0.5, "a request waited for the translator"
+        assert not returned.is_set(), "a request waited for the translator"
         c = TestClient(create_app(g))
-        t0 = time.monotonic()
         assert c.get("/api/state").status_code == 200
-        assert time.monotonic() - t0 < 1.0
+        assert not returned.is_set(), "a request waited for the translator"
     finally:
         gate.set()
     g.wait_idle(20)
