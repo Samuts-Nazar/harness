@@ -112,7 +112,9 @@ class PlayCanon:
                 place=self.place_of(e.place, e.place_name),
                 participants=tuple(self.cid(p) for p in e.participants),
                 summary=e.summary,
-                knowers=tuple(dict.fromkeys(self.cid(k.entity) for k in e.knowers)),
+                # only who knows it when it happens: whoever the book tells later is not told now
+                knowers=tuple(dict.fromkeys(self.cid(k.entity) for k in e.knowers
+                                            if k.learned_t is None or k.learned_t <= e.t)),
                 notability=e.notability, raw=e))
         return out
 

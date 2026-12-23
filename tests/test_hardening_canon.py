@@ -96,3 +96,16 @@ def test_a_persons_own_way_of_knowing_wins_over_their_groups():
     ev = c.recall("char:captain", "Ярош підкупив капітана", START)["events"]
     got = next(e for e in ev if e["id"] == ids["e3"])
     assert got["how_known"] == "witnessed" and got["source"] is None
+
+
+def test_someone_who_learns_an_event_days_later_is_not_told_when_it_happens():
+    from harness.canon.play import CanonPlay
+    from harness.world.canon_adapter import PlayCanon
+    c, ids = _canon()
+    later = scheduled_events(c, START)[0].t + 2 * 1440   # the book has Барт told two days after
+    c.con.execute("INSERT INTO canon_knower VALUES (?,?,?,?,?,?,?,?)",
+                  (ids["e4"], "char:bart", "told", "char:yarosh", 2 * 1440, later, "day", None))
+    play = CanonPlay.at(c, 3, 19, "place:owl")
+    ev = next(e for e in PlayCanon(play, None).scheduled(0, 10 ** 6) if e.id == str(ids["e4"]))
+    assert "yarosh" in ev.knowers and "guards" in ev.knowers
+    assert "bart" not in ev.knowers, "he hears of it through the world's news, or not at all"
