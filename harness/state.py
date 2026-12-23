@@ -61,6 +61,19 @@ def _aware(v: "Element | bool") -> bool:
     return v.aware if isinstance(v, Element) else True
 
 
+def _take(elems: dict[tuple[str, str], Element], key: tuple[str, str]) -> list[Element]:
+    """Take an element out, with whatever is inside it. Returns what was inside."""
+    inside: list[Element] = []
+    boxes = [getattr(elems.pop(key), "id", None)]
+    while boxes:
+        box = boxes.pop()
+        for k in [k for k, e in elems.items()
+                  if box and getattr(e, "location", None) == f"in:{box}"]:
+            inside.append(elems.pop(k))
+            boxes.append(inside[-1].id)
+    return inside
+
+
 def apply(state: State, ch: StateChange) -> None:
     """Apply a change in place. Assumes it has been checked (in a replay of an old log, a change
     to an element that went with its container is skipped)."""
@@ -73,12 +86,7 @@ def apply(state: State, ch: StateChange) -> None:
     if ch.op != "add" and key not in elems:
         return
     if ch.op == "remove":
-        gone = [getattr(elems.pop(key), "id", None)]
-        while gone:  # what was inside a container goes with it
-            box = gone.pop()
-            for k in [k for k, e in elems.items()
-                      if box and getattr(e, "location", None) == f"in:{box}"]:
-                gone.append(elems.pop(k).id)
+        _take(elems, key)
         return
     cur = elems[key]
     if not isinstance(cur, Element):  # a hand-built bool state
@@ -153,8 +161,23 @@ class LiveState:
     def snapshot(self) -> State:
         """Current state of everyone: replay of active STATE_CHANGE events in order."""
         state: State = {}
+        held: dict[str, tuple[str, tuple[str, str]]] = {}  # item id -> who got it last, its key
         for e in self.log.active([STATE_CHANGE]):
             p = e.payload
+            moved: list[Element] = []
+            if p["op"] == "add" and p.get("id"):
+                # An id is one thing in one place. It is given again only after a removal; when that
+                # removal was rolled back and the add was not, the thing went where the add says.
+                who, key = held.get(p["id"], ("", ("", "")))
+                now = (p["character"], (p["category"], p["item"]))
+                old = state.get(who, {}).get(key)
+                if old is not None and old.id == p["id"] and (who, key) != now:
+                    moved = _take(state[who], key)
+                held[p["id"]] = now
+            for el in moved:
+                state.setdefault(p["character"], {}).setdefault((el.category, el.item), el)
+                if el.id:
+                    held[el.id] = (p["character"], (el.category, el.item))
             apply(state, StateChange(
                 p["character"], p["category"], p["op"], p["item"], p["observable"],
                 id=p.get("id"), location=p.get("location"), aware=p.get("aware", True),
