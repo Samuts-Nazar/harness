@@ -179,7 +179,7 @@ def judge_event(canon: Canon, event: ScheduledEvent, changes: Sequence[str], *, 
         return EventVerdict(event.id, "happens", "judgment unreadable: the event stands as written", None, at_t)
     outcome = obj.get("outcome") if obj.get("outcome") in ("happens", "differently", "does_not_happen") else "happens"
     return EventVerdict(event.id, outcome, str(obj.get("reason") or "")[:400],
-                        (str(obj.get("new_summary")).strip() or None) if outcome == "differently" else None, at_t)
+                        (str(obj.get("new_summary") or "").strip() or None) if outcome == "differently" else None, at_t)
 
 
 # ---- canon drift check --------------------------------------------------------------------------
