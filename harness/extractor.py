@@ -133,11 +133,12 @@ def validate_diff(
         try:
             change = _parse_change(c, where, who, sources)
             change = _bind_item(c, change, where, sim, fuzzy)
-            for opened in _implicit_opens(change, sim):
-                check_change(sim, opened)
-                apply(sim, opened)
-                out_changes.append(opened)
-            check_change(sim, change)
+            trial = copy.deepcopy(sim)  # the opens count only if the change itself stands
+            opens = _implicit_opens(change, trial)
+            for opened in opens:
+                check_change(trial, opened)
+                apply(trial, opened)
+            check_change(trial, change)
             why = literal_reading(change.category, change.op, change.item,
                                   (texts or {}).get(change.source, ""))
             if why:  # "took his hand" must not add a hand to the inventory (task 19)
@@ -147,8 +148,9 @@ def validate_diff(
             # there, an unknown character) is dropped and reported; the rest of the turn stands
             dropped.append({"change": c, "reason": str(e)})
             continue
-        apply(sim, change)
-        out_changes.append(change)
+        for one in (*opens, change):
+            apply(sim, one)
+            out_changes.append(one)
     return Diff(drafts, out_changes, dropped)
 
 

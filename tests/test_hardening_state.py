@@ -183,3 +183,20 @@ def test_the_name_list_of_a_prompt_offers_no_unlearned_name():
     msgs = eng.ctx.finish([{"role": "system", "content": "s"},
                            {"role": "user", "content": "Мартовський сніг, смарт."}], PLAYER)
     assert "Марта" not in text_of(msgs)
+
+
+# -- extractor diff --------------------------------------------------------------------------------
+from harness.extractor import validate_diff  # noqa: E402
+from harness.state import apply  # noqa: E402
+
+
+def test_a_dropped_move_does_not_leave_the_container_open():
+    state: dict = {}
+    apply(state, StateChange("bard", "inventory", "add", "bag", id="item:bag"))
+    apply(state, StateChange("bard", "inventory", "add", "ring", id="item:ring",
+                             location="in:item:bag"))
+    move = {"character": "bard", "category": "inventory", "op": "move", "item": "ring",
+            "source": "narration", "location": "in:item:nowhere"}
+    diff = validate_diff({"state_changes": [move]}, present=["bard"], sources={"narration"},
+                         state=state)
+    assert diff.changes == [] and len(diff.dropped) == 1
