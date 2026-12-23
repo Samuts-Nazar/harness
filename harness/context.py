@@ -522,8 +522,8 @@ class ContextBuilder:
         player's attempt, decided before this prose (harness/outcome.py)."""
         campaign = [f for f in self.facts.all_campaign(scene.time) if self.player_can_know(f)]
         canon = self.facts.search_canon(
-            player_input + " " + scene.location + " " + " ".join(f.content for f in campaign[-5:])
-        )
+            player_input + " " + scene.location + " " + " ".join(f.content for f in campaign[-5:]),
+            keep=self.player_can_know)
         recent = self.log.recent_dialogue(limit=self.history_limit, include_narration=True)
         snap = self.live.snapshot()
         m = lambda t: self.mask(PLAYER, t)  # noqa: E731

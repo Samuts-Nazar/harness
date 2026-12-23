@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from typing import Iterable
+from typing import Callable, Iterable
 
 from .models import CAMPAIGN, CANON, HOW_VALUES, Fact, Knower
 
@@ -151,11 +151,15 @@ class FactStore:
         ).fetchall()
         return self._hydrate(rows)[0] if rows else None
 
-    def search_canon(self, query: str, k: int = 5) -> list[Fact]:
-        """Placeholder retrieval: token overlap. Swappable for embeddings later."""
+    def search_canon(self, query: str, k: int = 5,
+                     keep: Callable[[Fact], bool] | None = None) -> list[Fact]:
+        """Placeholder retrieval: token overlap. Swappable for embeddings later. `keep`: only
+        facts it accepts are ranked (the viewer's knowledge filter)."""
         q = _tokens(query)
         rows = self.conn.execute("SELECT f.* FROM facts f WHERE f.store='canon'").fetchall()
         scored = [(len(q & _tokens(r["content"])), r) for r in rows]
         scored = [(s, r) for s, r in scored if s > 0]
         scored.sort(key=lambda sr: (-sr[0], sr[1]["id"]))
-        return self._hydrate([r for _, r in scored[:k]])
+        if keep is None:
+            return self._hydrate([r for _, r in scored[:k]])
+        return [f for f in self._hydrate([r for _, r in scored]) if keep(f)][:k]
