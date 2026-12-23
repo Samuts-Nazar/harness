@@ -193,8 +193,12 @@ class Glossary:
                 out.append(e)
         return out
 
-    def prompt_line(self, text: str, extra: Iterable[str] = ()) -> str:
-        names = [e.canonical for e in self.relevant(text, extra)]
+    def prompt_line(self, text: str, extra: Iterable[str] = (),
+                    hide: Iterable[str] = ()) -> str:
+        """`hide`: full names the reader has not learned; neither they nor their words are listed."""
+        hidden = {w.casefold() for n in hide for w in (n, *n.split())}
+        names = [e.canonical for e in self.relevant(text, extra)
+                 if e.canonical.casefold() not in hidden]
         if not names:
             return ""
         return ("Names, places and titles are written in Ukrainian, exactly in these forms "

@@ -220,15 +220,14 @@ class ContextBuilder:
             msgs = [{**m, "content": self.mask(viewer, m["content"], known=known)} for m in msgs]
         if g is None:
             return msgs
-        if self.names is None:
-            ids = list(self.profiles)
-        elif viewer is None:
+        if self.names is None or viewer is None:
             ids = list(self.profiles)
         else:
             k = self.names.known_set(viewer) if known is None else known
             ids = [c for c in self.profiles if c == viewer or c in k or not self.names.hidden(c)]
         line = g.prompt_line("\n".join(m["content"] for m in msgs),
-                             [self.name(c) for c in ids if c in self.profiles])
+                             [self.name(c) for c in ids if c in self.profiles],
+                             hide=[self.name(c) for c in self.profiles if c not in ids])
         if line:  # at the tail, not in the system message: the cached prefix stays identical
             msgs[-1] = {**msgs[-1], "content": msgs[-1]["content"] + "\n" + line}
         return msgs

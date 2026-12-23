@@ -168,3 +168,18 @@ def test_a_declined_name_is_masked(name, form):
                                        ("Вернон Роше", "Вернон"), ("Адда", "Аддити")])
 def test_a_longer_word_is_not_a_name(name, word):
     assert names_of(name).mask("player", word) == word
+
+
+def test_the_name_list_of_a_prompt_offers_no_unlearned_name():
+    from harness.glossary import Entry, Glossary
+    from harness.models import Scene
+    from harness.pipeline import Engine, ModelConfig
+
+    profiles = [CharacterProfile(PLAYER, "Ґеральт"),
+                CharacterProfile("marta", "Марта", appearance="жінка в хустці")]
+    g = Glossary([Entry("Марта", stem="Март")])
+    eng = Engine(FakeProvider(script={}), profiles, Scene("Inn", (PLAYER, "marta")),
+                 models=ModelConfig(), glossary=g)
+    msgs = eng.ctx.finish([{"role": "system", "content": "s"},
+                           {"role": "user", "content": "Мартовський сніг, смарт."}], PLAYER)
+    assert "Марта" not in text_of(msgs)
