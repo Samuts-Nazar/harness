@@ -53,6 +53,7 @@ START_POINTS = ROOT / "worlds" / "witcher" / "start_points.yaml"
 KIND = "package"
 WORLDS = ("witcher",)
 MAX_PEOPLE = 6
+MAX_DAY = 100_000    # the game's day number at the start (its minutes must fit the database)
 MAX_TEXT = 200_000   # characters of a package, checked before the YAML parser runs
 MAX_PORTRAIT_TEXT = 1_500   # characters of one person's free-text portrait
 MAX_TONE = 1_000     # characters of `tone`; it reaches every narrator prompt
@@ -321,7 +322,13 @@ def _time_of_day(c: _Checker, f: str, v: Any) -> int | None:
     return None
 
 
-def _people(c: _Checker, v: Any) -> list[dict[str, Any]] | None:
+def _name_keys(name: str) -> tuple[str, str]:
+    """The full name and its first word, as the engine tells names apart (npcgen.taken_names)."""
+    full = " ".join(name.casefold().split())
+    return full, full.split(" ")[0]
+
+
+def _people(c: _Checker, v: Any, player_name: str | None = None) -> list[dict[str, Any]] | None:
     f = "start.who_is_here"
     if v is None:
         return None
@@ -334,6 +341,7 @@ def _people(c: _Checker, v: Any) -> list[dict[str, Any]] | None:
               f"Залиште до {MAX_PEOPLE} найважливіших; решту світ додасть сам, коли треба.")
         return None
     out = []
+    used = set(_name_keys(player_name)) if player_name else set()
     for i, p in enumerate(v):
         pf = f"{f}[{i + 1}]"
         if isinstance(p, str):
@@ -346,6 +354,12 @@ def _people(c: _Checker, v: Any) -> list[dict[str, Any]] | None:
         person = {k: c.text(f"{pf}.{k}", p.get(k))
                   for k in ("name", "role", "appearance", "attitude", "goal")}
         person = {k: x for k, x in person.items() if x}
+        if person.get("name"):
+            if _name_keys(person["name"])[0] in used:
+                c.err(f"{pf}.name", f"Ім'я «{person['name']}» уже має хтось інший у цій грі.",
+                      "Дайте людям різні імена (і не таке, як у вашого персонажа) або приберіть "
+                      "name: світ назве цю людину сам.")
+            used.update(_name_keys(person["name"]))
         look = person.get("appearance", "")
         if len(look.split()) > LONG_LOOK:
             c.warnings.append(Issue(
@@ -572,6 +586,8 @@ def parse(text: str) -> Package:
             player[k] = c.text(f"player.{k}", pl.get(k))
         for k in ("traits", "knows", "hidden", "latent"):
             player[k] = c.texts(f"player.{k}", pl.get(k))
+        if player["latent"]:  # the same power written twice is one power
+            player["latent"] = list(dict.fromkeys(player["latent"]))
         player["unbounded"] = c.flag("player.unbounded", pl.get("unbounded"))
         player["outsider"] = c.flag("player.outsider", pl.get("outsider"))
         inv = _inventory(c, pl.get("inventory"))
@@ -609,14 +625,14 @@ def parse(text: str) -> Package:
                 if isinstance(day, bool):
                     raise ValueError
                 start["day"] = int(str(day).strip())
-                if start["day"] < 1:
+                if not 1 <= start["day"] <= MAX_DAY:
                     raise ValueError
             except ValueError:
                 start.pop("day", None)
                 c.err("start.day", f"Незрозумілий день «{_show(day)}».",
-                      "Напишіть номер дня гри цифрою, від 1 (наприклад, day: 3).")
+                      f"Напишіть номер дня гри цифрою, від 1 до {MAX_DAY} (наприклад, day: 3).")
         start["time"] = _time_of_day(c, "start.time", st.get("time"))
-        start["who_is_here"] = _people(c, st.get("who_is_here"))
+        start["who_is_here"] = _people(c, st.get("who_is_here"), player.get("name"))
     d["start"] = {k: x for k, x in start.items() if x is not None}
 
     for k in ("canon", "pace", "outcomes", "dialogue", "assistant"):
@@ -879,13 +895,19 @@ def _build_people(eng: Engine, people: list[dict[str, Any]]) -> tuple[list[str],
     """The package's people (or two passers-by when none are given), made whole by npcgen."""
     ids, goals = [], {}
     texted: list[tuple[str, str, str]] = []   # (npc, free-text portrait, starting rung)
+    given = {k for q in people if q.get("name") for k in _name_keys(q["name"])}
     for i, q in enumerate(people, 1):
         role = q.get("role")
-        look = q.get("appearance") or role or q.get("name", "")
-        spec = eng.fresh_npc(f"here{i}", NORTHERN, occupation=role, appearance=look,
-                             description=q.get("attitude", ""))
+        look = q.get("appearance") or role or ""
+        for n in range(20):  # a made-up name must not take one the package gives someone else
+            spec = eng.fresh_npc(f"here{i}" + (f".{n}" if n else ""), NORTHERN, occupation=role,
+                                 appearance=look, description=q.get("attitude", ""))
+            if q.get("name") or _name_keys(spec.name)[1] not in given:
+                break
         if q.get("name"):
             spec = replace(spec, name=q["name"])
+        # never the name: what a stranger is called by is what is seen of them
+        look = look or spec.occupation
         # a portrait person's age is the portrait's business: no generated age to contradict it
         age = "" if q.get("portrait") else f", {spec.vitals.age(eng.scene.time)} років"
         desc = " ".join(x for x in (
