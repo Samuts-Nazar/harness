@@ -1967,6 +1967,9 @@ class Engine:
                    "it as something the others see or hear, nor as an observable action.")
         if res.found:
             return f"[What the player character read in {res.item}: {res.text}.{private}]"
+        if res.text in (readable.COULD_NOT_READ, readable.NO_FILE):
+            return (f"[The player character could not read {res.item} this time. Say nothing about "
+                    "what it holds or does not hold.]")
         return f"[The player character looked in {res.item} and found nothing: {res.text}]"
 
     @staticmethod
