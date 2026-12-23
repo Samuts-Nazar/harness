@@ -87,3 +87,19 @@ def _hosted(answers):
 def test_hosted_judge_raises_judge_error_on_a_malformed_answer(answers, question):
     with pytest.raises(JudgeError):
         one(_hosted(answers), question)
+
+
+# -- knowledge and rollback ------------------------------------------------------------------------
+def test_knowledge_rolled_back_can_be_learned_again():
+    eng, _ = make_engine({})
+    fid = eng.facts.add_canon("The mill burned.")
+
+    def hears():
+        ev = eng._event("heard", ["bard"], {})
+        eng.facts.add_knower(fid, "bard", "heard", learned_at=0, event_id=ev.id)
+        return ev
+
+    eng.log.rollback(hears().id)
+    assert eng.facts.visible_to("bard", 0) == []
+    hears()
+    assert [f.id for f in eng.facts.visible_to("bard", 0)] == [fid]

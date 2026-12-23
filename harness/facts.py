@@ -78,7 +78,10 @@ class FactStore:
         carries the event that caused it, so rolling that event back removes the knowledge."""
         if how not in HOW_VALUES:
             raise ValueError(f"bad knowledge mode: {how!r}")
-        with self.conn:
+        with self.conn:  # knowledge that was rolled back does not stand in the way
+            self.conn.execute(
+                "DELETE FROM fact_knowers WHERE fact_id=? AND character=?"
+                " AND event_id IN (SELECT event_id FROM rollbacks)", (fact_id, character))
             self.conn.execute(
                 "INSERT OR IGNORE INTO fact_knowers"
                 " (fact_id, character, how, learned_at, source, event_id) VALUES (?,?,?,?,?,?)",
