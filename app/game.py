@@ -111,7 +111,10 @@ class Game:
         self._ev_lock = threading.Lock()
         self.visible = threading.Event()
         self.visible.set()
-        self.seq = 0
+        # numbering starts at the time in ms, so a cursor kept from before a restart is older
+        # than everything this run sends (and not ahead of it, which would silence the page)
+        self.seq = int(time.time() * 1000)
+        self._floor = 0  # the newest seq no longer kept: a cursor before it missed events
         self.events: list[dict[str, Any]] = []
         self.thread: threading.Thread | None = None
         self.threads: list[threading.Thread] = []
@@ -162,6 +165,7 @@ class Game:
             self.decision_log: list[tuple[str, DecisionCount]] = []  # (location, turn count)
             with self._ev_lock:
                 self.events = []
+                self._floor = self.seq
             self._sugg: dict[str, Any] | None = None  # the turn's suggestions (see _suggest)
             self._panel = panel
             self._seen = seen
@@ -208,7 +212,11 @@ class Game:
     def events_after(self, after: int) -> list[dict[str, Any]]:
         """Never waits for the game's lock: only for the event list's own, held for a moment."""
         with self._ev_lock:
-            return [e for e in self.events if e["seq"] > after]
+            got = [e for e in self.events if e["seq"] > after]
+            # it missed events that are gone: load the state again
+            if 0 < after < self._floor and not (got and got[0]["type"] == "reset"):
+                got.insert(0, {"seq": self._floor, "type": "reset"})
+            return got
 
     # -- cast and inks ------------------------------------------------------------------------
     def _touch(self, tok: str, recency: list[str] | None = None) -> None:
@@ -428,6 +436,8 @@ class Game:
                 # keep the turn before (from its start): a client polling the stream must still
                 # get its turn_done when this new text cut it in a moment ago
                 with self._ev_lock:
+                    old = [e["seq"] for e in self.events if e["seq"] <= self.turn_start_seq]
+                    self._floor = max([self._floor, *old])
                     self.events = [e for e in self.events if e["seq"] > self.turn_start_seq]
                 self.turn_start_seq = self.seq
                 self.turn_no += 1
