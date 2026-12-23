@@ -48,16 +48,18 @@ class Item:
     canon: bool = False
 
 
-def items_for(eng: "Engine", character: str, before: int | None = None) -> list[Item]:
+def items_for(eng: "Engine", character: str, before: int | None = None,
+              debug: bool = False) -> list[Item]:
     """The character's channels. `before`: only what was known before that event id (what the
-    character could draw on when a given line was said)."""
+    character could draw on when a given line was said). `debug` (the debug view): state the character is
+    not aware of is listed too; otherwise it is no channel of theirs."""
     out: list[Item] = []
 
     def add(kind: str, text: str, how: str, source: str | None, when: int | None,
             event: int | None, fact_id: int | None = None, canon: bool = False) -> None:
         out.append(Item(str(len(out) + 1), kind, text, how, source, when, event, fact_id, canon))
 
-    mem = eng.deriver.derive(character, eng.scene.time, debug=True)
+    mem = eng.deriver.derive(character, eng.scene.time, debug=debug)
     for it in mem.knows:
         f, k = it.fact, it.knower
         if before is not None and k.event_id is not None and k.event_id >= before:
@@ -186,7 +188,7 @@ def detail(eng: "Engine", item: Item) -> str:
 def report(eng: "Engine", character: str) -> list[dict[str, Any]]:
     """The debug listing: everything the character knows and from where."""
     out = []
-    for it in items_for(eng, character):
+    for it in items_for(eng, character, debug=True):
         d = asdict(it)
         d["source_name"] = (it.source if read_item(it.source) is not None
                             else eng.names.real(it.source) if it.source else None)

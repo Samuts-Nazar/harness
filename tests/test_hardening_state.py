@@ -103,3 +103,17 @@ def test_knowledge_rolled_back_can_be_learned_again():
     assert eng.facts.visible_to("bard", 0) == []
     hears()
     assert [f.id for f in eng.facts.visible_to("bard", 0)] == [fid]
+
+
+# -- "how does he know that?" ----------------------------------------------------------------------
+from harness import knowledge  # noqa: E402
+
+
+def test_what_a_character_is_unaware_of_is_no_channel_of_theirs():
+    eng, _ = make_engine({})
+    eng.apply_state_change(StateChange("bard", "internal", "add", "sleeping curse", aware=False))
+    eng.apply_state_change(StateChange("bard", "clothing", "add", "red doublet"))
+    channels = " ".join(i.text for i in knowledge.items_for(eng, "bard"))
+    assert "red doublet" in channels and "sleeping curse" not in channels
+    assert "sleeping curse" in json.dumps(eng.knowledge_report("bard"))  # the debug view keeps it
+
