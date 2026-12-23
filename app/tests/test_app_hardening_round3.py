@@ -7,9 +7,10 @@ import time
 import pytest
 from starlette.testclient import TestClient
 
-from app import __main__ as app_main
+from app import __main__ as app_main, newgame
 from app.server import create_app
 from app.stacks import FACTS, FakeUk, fake_stack
+from app.tests.test_newgame import MINIMAL
 from app.tests.test_app import _no_local_character_file, make  # noqa: F401 - autouse fixture
 from harness.outcome import CHARACTER_DEATH
 from harness.providers import ProviderError
@@ -165,3 +166,13 @@ def test_a_damaged_saved_game_is_named_and_left_as_it_is(tmp_path, monkeypatch, 
     assert str(db) in str(stop.value) and "не змінено" in str(stop.value)
     assert db.read_bytes() == before
     assert (tmp_path / "current.txt").read_text() == name
+
+
+def test_a_package_game_in_a_folder_with_an_odd_name_continues_as_itself(tmp_path):
+    """The kind of a saved game was read through a URI in which «#», «?» and «%» mean something."""
+    root = tmp_path / "ігри #1 100%20?"
+    root.mkdir()
+    stack = fake_stack()
+    camp = newgame.open_package(stack, newgame.parse(MINIMAL), root=root, canon_db=False)
+    camp.engine.close()
+    assert newgame.kind_of(camp.name, root) == newgame.KIND

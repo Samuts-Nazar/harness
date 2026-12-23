@@ -8,11 +8,12 @@ import argparse
 import difflib
 import json
 import sqlite3
+from pathlib import Path
 from typing import Any
 
 
 def _con(path: str) -> sqlite3.Connection:
-    c = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    c = sqlite3.connect(f"{Path(path).absolute().as_uri()}?mode=ro", uri=True)
     c.row_factory = sqlite3.Row
     return c
 

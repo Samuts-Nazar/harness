@@ -1172,7 +1172,7 @@ def kind_of(name: str, root: Path | str) -> str | None:
         return None
     import sqlite3
     try:
-        with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as conn:
+        with sqlite3.connect(f"{path.absolute().as_uri()}?mode=ro", uri=True) as conn:
             row = conn.execute("SELECT value FROM campaign_meta WHERE key='app_kind'").fetchone()
     except sqlite3.Error:
         return None

@@ -80,7 +80,8 @@ class Canon:
         if isinstance(path, sqlite3.Connection):
             self.con = path
         else:
-            self.con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, check_same_thread=False)
+            self.con = sqlite3.connect(f"{Path(path).absolute().as_uri()}?mode=ro", uri=True,
+                                       check_same_thread=False)
             self.con.row_factory = sqlite3.Row
 
     # ---- helpers -------------------------------------------------------------------------
