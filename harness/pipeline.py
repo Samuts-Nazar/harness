@@ -1792,17 +1792,16 @@ class Engine:
         A line of which not one word was said (empty, or the player cut in before it began) is not
         written; what the NPC was about to say stays its private intent."""
         sc = self.scene
-        if handle is not None and handle.requested:
-            result.interrupted = True
-            tail = tuple(text.split())
-            if tail:
-                turn_events.append(self.intents.set(npc, " ".join(tail), sc))
-            return StreamResult((), tail, True)
-        if not text.strip():
-            self._note("empty_line", npc=npc)
-            return StreamResult((), (), False)
         cb = (lambda w, n=npc: on_word(n, w)) if on_word else None
         sr = run_stream(iter([text]), handle, cb, self.pace)
+        if not sr.spoken:  # also when the handle fired just now, as the line was about to begin
+            if sr.tail or (handle is not None and handle.requested):
+                result.interrupted = True
+                if sr.tail:
+                    turn_events.append(self.intents.set(npc, sr.tail_text, sc))
+                return StreamResult((), sr.tail, True)
+            self._note("empty_line", npc=npc)
+            return sr
         ev = self._write_line(npc, sr.spoken_text, turn_events,
                               lambda e: self._record_leak(prep.view, e), interrupted=sr.interrupted)
         turn_events += self._mark_noticed(prep, ev)  # surfaced now, so not again next turn

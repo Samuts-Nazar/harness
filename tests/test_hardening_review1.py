@@ -4,9 +4,10 @@ import pytest
 
 from harness.db import connect
 from harness.eventlog import EventLog
-from harness.models import ACTION as ACTION_EVENT, PLAYER, CharacterProfile
+from harness.models import ACTION as ACTION_EVENT, PLAYER, UTTERANCE, CharacterProfile
 from harness.names import Names
 from harness.providers import ProviderError
+from harness.streaming import InterruptHandle
 from conftest import change, diff, fact, make_engine, narr
 
 
@@ -101,3 +102,21 @@ def test_a_failed_correction_does_not_make_the_same_news_twice():
     assert count() == before
     w.resolve(eng.scene.time, kinds=("authority",))
     assert count() == before, "the guard heard of it and marched out a second time"
+
+
+# -- a cut between "ready to speak" and the first word ---------------------------------------------
+def test_a_cut_as_the_line_begins_writes_no_empty_line():
+    class Late(InterruptHandle):
+        asked = 0
+
+        @property
+        def requested(self):  # fires right after the first look at it
+            self.asked += 1
+            return self.asked > 1
+
+    eng, _ = make_engine({"narrator": [narr("N.")], "npc": ["Never heard words.", "Second."],
+                          "extractor": [diff()]})
+    h = Late()
+    res = eng.turn("hello", speakers=["innkeeper", "bard"], handle=h)
+    said = [e.payload["text"] for e in eng.log.active([UTTERANCE])]
+    assert "" not in said and res.interrupted
