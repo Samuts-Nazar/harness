@@ -47,7 +47,7 @@ Decisions taken:
 ## Open, for the owner
 1. **Two items with one id.** Reproduced, not fixed; also on 68ef193, before this review. One line removes a
    letter, another line of the same turn gives a letter to someone else, which takes the freed id; rolling back the first line leaves
-   both. Soak: `--seed 502 --turns 60 --start canon`, on de2f7c6 or 525610b. It is the
+   both. Soak: `--seed 502 --turns 60 --start canon`, on ca2fbf5 or 525610b. It is the
    id-reuse question of `state.md`: forbidding reuse would lose the text of a handed-over letter.
 2. Handing over a full container as "remove" plus "add" now loses its contents (5619f97). This follows "removed means
    gone"; a real handover would need its own operation.
