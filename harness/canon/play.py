@@ -120,7 +120,17 @@ def background(canon: Canon, character: str, topic: str, *, judge: Judge, as_of:
     plausibly know X?"), asked once per (character, topic): the caller stores the answer (a Background
     record, or the topic in the denied list) so it stays consistent. Canon secrets never come through here:
     if canon holds an event on the topic that the character does not know and that stayed with few people,
-    the answer is None without asking."""
+    the answer is None without asking. A judge that cannot answer: None too (the safe side)."""
+    try:
+        return _background(canon, character, topic, judge=judge, as_of=as_of, phrase=phrase, stored=stored,
+                           denied=denied)
+    except JudgeError:
+        return None
+
+
+def _background(canon: Canon, character: str, topic: str, *, judge: Judge, as_of: int, phrase: Phrase | None,
+                stored: Sequence[Background], denied: Sequence[str]) -> Background | None:
+    """`background`, but a judge that cannot answer raises: that is no answer to remember."""
     for b in stored:
         if b.character == character and same_topic(topic, b.topic):
             return b
@@ -134,17 +144,11 @@ def background(canon: Canon, character: str, topic: str, *, judge: Judge, as_of:
             r = canon.con.execute("SELECT r.body FROM record r WHERE r.id=?", (x["id"],)).fetchone()
             qs[str(x["id"])] = yes_no_q(f"Topic: {topic}\nRecord: {r['body']}\nDoes this record concern the same matter as the topic "
                                         "(so that answering the topic would reveal it)?", tag="canon_relevance")
-        try:
-            got = judge.ask([], qs)
-        except JudgeError:
-            return None   # cannot check: safe side
+        got = judge.ask([], qs)
         if any(j.answer for j in got.values()):
             return None
     ctx = _life_context(canon, character, as_of=as_of) + f"\nTopic: {topic}"
-    try:
-        j = judge.yes_no(BACKGROUND_Q, ctx, tag="background_knowledge")
-    except JudgeError:
-        return None
+    j = judge.yes_no(BACKGROUND_Q, ctx, tag="background_knowledge")
     if not j.answer:
         return None
     text = f"{canon.name(character)} knows from their own life about: {topic}"
@@ -360,8 +364,11 @@ class CanonPlay:
         cid = self.made.get(entity) or self.ensure_character(eng, entity)
         stored = self._stored_background(eng, cid, entity)
         denied = self._denied(eng, cid)
-        b = background(self.canon, entity, topic, judge=judge, as_of=self.start.to_story_t(eng.scene.time), phrase=phrase,
-                       stored=stored, denied=denied)
+        try:
+            b = _background(self.canon, entity, topic, judge=judge, as_of=self.start.to_story_t(eng.scene.time),
+                            phrase=phrase, stored=stored, denied=denied)
+        except JudgeError:
+            return None   # asked again next time: not a "no" for the whole campaign
         if b is None:
             if not any(same_topic(topic, d) for d in denied):
                 self._deny(eng, cid, topic)

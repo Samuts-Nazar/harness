@@ -37,3 +37,20 @@ def test_a_short_name_inside_another_word_does_not_name_the_actor():
 def test_a_mans_trade_that_ends_in_ka_is_a_man():
     assert infer_sex("рибалка", role=True) == "m"
     assert infer_sex("корчмарка", role=True) == "f"
+
+
+# -- canon in play -------------------------------------------------------------------------------
+canon = cp.canon
+
+
+def test_a_judge_that_did_not_answer_is_not_a_no_for_the_whole_campaign(canon):
+    eng, play = cp.engine(), CanonPlay.at(canon, 3, 19, "place:owl")
+
+    class Down(FakeJudge):
+        def ask(self, state, questions):
+            raise JudgeError("down")
+
+    topic = "The price of ale at the inn"
+    assert play.know_from_life(eng, "char:bart", topic, Down()) is None
+    assert play.know_from_life(eng, "char:bart", topic,
+                               FakeJudge({"background_knowledge": True})) is not None
