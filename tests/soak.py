@@ -64,12 +64,14 @@ class Markers:
     def __init__(self, rng: random.Random) -> None:
         self.rng = rng
         self.lock = threading.Lock()
+        self.of_call = threading.local()  # the scripted model's own rng while it answers
         self.origin: dict[str, str] = {}  # token -> the role that wrote it (viewer id or kind)
         self.static: dict[str, set[str]] = {}  # tokens whose first viewers are fixed
 
     def new(self, origin: str, viewers: set[str] | None = None) -> str:
         with self.lock:
-            tok = "ъ" + "".join(self.rng.choice(LETTERS) for _ in range(8))
+            rng = getattr(self.of_call, "rng", None) or self.rng
+            tok = "ъ" + "".join(rng.choice(LETTERS) for _ in range(8))
             self.origin[tok] = origin
             if viewers is not None:
                 self.static[tok] = set(viewers)
@@ -92,7 +94,9 @@ class Chaos:
     """A Provider: answers by the role in the system prompt. Every prompt is recorded."""
 
     def __init__(self, seed: int, markers: Markers, *, parallel: bool, faults: float) -> None:
-        self.rng = random.Random(seed * 7919 + 1)
+        # one rng per call, from the role and how often it has asked: calls that run on other
+        # threads (portraits, records) come in any order and must not change each other's answers
+        self.seed, self.rng = seed, random.Random()
         self.parallel_ok = parallel
         self.markers, self.faults = markers, faults
         self.lock = threading.RLock()
@@ -113,12 +117,16 @@ class Chaos:
         text = "\n".join(m["content"] for m in messages)
         with self.lock:
             self.prompts.append((role, text))
-            self.roles[role.split(":")[0]] += 1
-            r = self.rng
+            self.roles[role] += 1
+            r = self.rng = random.Random(f"{self.seed}/{role}/{self.roles[role]}")
+            self.markers.of_call.rng = r
             slow = self.slow and role.split(":")[0] in ("narrator", "npc") and r.random() < 0.02
             if r.random() < self.faults:
                 raise ProviderError(f"{model}: scripted failure")
-            out = self._answer(role, text, messages)
+            try:
+                out = self._answer(role, text, messages)
+            finally:
+                self.markers.of_call.rng = None
         if slow:
             time.sleep(self.slow)
         return out
@@ -258,12 +266,15 @@ class ChaosJudge(FakeJudge):
 
     def __init__(self, seed: int, *, death: float = 0.0, error: float = 0.0) -> None:
         super().__init__()
-        self.rng = random.Random(seed * 104729 + 2)
+        self.seed, self.rng, self.asked = seed, random.Random(), Counter()
         self.death, self.error = death, error
         self.lock = threading.Lock()
 
     def ask(self, state, questions):  # type: ignore[no-untyped-def]
         with self.lock:
+            tags = "+".join(str(q.tag) for q in questions.values())
+            self.asked[tags] += 1
+            self.rng = random.Random(f"{self.seed}/{tags}/{self.asked[tags]}")
             if self.rng.random() < self.error:
                 raise JudgeError("scripted judge failure")
             return {n: self._make(q, self._answer(q, state)) for n, q in questions.items()}
@@ -396,7 +407,8 @@ def build(start: str, stack: Stack, root: Path, markers: Markers) -> Opened:
 
         def opener(new: bool):  # type: ignore[no-untyped-def]
             if new:
-                return newgame.open_package(stack, pkg, root=root, canon_db=False)
+                return newgame.open_package(stack, pkg, root=root, canon_db=False,
+                                            name="game-soak")  # the name seeds the people
             return newgame.reopen(stack, (root / "current.txt").read_text().strip(), root=root,
                                   canon_db=False)
     else:
