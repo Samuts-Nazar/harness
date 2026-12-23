@@ -58,3 +58,22 @@ def test_one_no_does_not_silence_every_topic_sharing_a_small_word():
                                FakeJudge({"background_knowledge": False})) is None
     yes = FakeJudge({"background_knowledge": True})
     assert play.know_from_life(eng, "char:bart", "The harvest in the valley", yes) is not None
+
+
+def test_a_person_only_talked_about_is_not_placed_at_the_talk():
+    from harness.canon.play import CanonCast, CanonPlay
+    from harness.scene_cast import HERE, UNKNOWN
+    con, ids = make_store()
+    # the elder is the subject of the night report in the wood (e2); he is not there
+    con.execute("INSERT INTO canon_participant VALUES (?,?,?)", (ids["e2"], "char:mirko", "subject"))
+    cast = CanonCast(CanonPlay.at(Canon(con), 2, 23, "place:wood"))
+    w = cast.whereabouts("char:mirko", 0, None, "старий ліс")
+    assert w.status != HERE and "старий ліс" not in (w.reason or "")
+    assert w.status != UNKNOWN and "Під Совою" in w.reason   # what is known: the tavern, 4 h ago
+
+
+def test_usual_place_in_the_life_context_is_not_taken_from_the_future():
+    from harness.canon.play import _life_context
+    c, _ = _canon()
+    assert "Usual place: ?" in _life_context(c, "char:yarosh", as_of=0)
+    assert "Usual place: ратуша" in _life_context(c, "char:yarosh", as_of=START)

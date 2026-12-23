@@ -98,14 +98,15 @@ BACKGROUND_Q = ("Would this person plausibly know about the topic from their own
                 "other people, or something only an expert elsewhere could know.")
 
 
-def _life_context(canon: Canon, character: str) -> str:
+def _life_context(canon: Canon, character: str, *, as_of: int) -> str:
     p = canon.profile(character) or {}
     lived = "; ".join(k.get("fact", "") for k in p.get("knows", []) if isinstance(k, dict))
     place = ""
     with canon._lock:
         r = canon.con.execute(
             "SELECT e.name FROM canon_knower k JOIN record r ON r.id=k.event_id JOIN entity e ON e.id=r.place "
-            "WHERE k.entity=? AND r.place IS NOT NULL ORDER BY r.t_from LIMIT 1", (character,)).fetchone()
+            "WHERE k.entity=? AND r.place IS NOT NULL AND COALESCE(k.learned_t, r.t_from) <= ? "
+            "ORDER BY r.t_from LIMIT 1", (character, as_of)).fetchone()
         if r:
             place = r["name"]
     return (f"Person: {p.get('name', character)}. Who: {p.get('who') or '?'}. Role: {p.get('role') or '?'}. "
@@ -139,7 +140,7 @@ def background(canon: Canon, character: str, topic: str, *, judge: Judge, as_of:
             return None   # cannot check: safe side
         if any(j.answer for j in got.values()):
             return None
-    ctx = _life_context(canon, character) + f"\nTopic: {topic}"
+    ctx = _life_context(canon, character, as_of=as_of) + f"\nTopic: {topic}"
     try:
         j = judge.yes_no(BACKGROUND_Q, ctx, tag="background_knowledge")
     except JudgeError:
@@ -438,6 +439,8 @@ class CanonPlay:
 
 # ---- who can be in a scene (living dialogue task 9) --------------------------------------------
 NEAR_MINUTES = 240   # a canon event this close in time to now says where its people are
+# the roles that put a person at the event's place (a "subject" is only talked about)
+_AT_EVENT = "p.role IN ('actor','target','victim','speaker','listener','witness','bystander')"
 
 
 class CanonCast:
@@ -481,11 +484,12 @@ class CanonCast:
             rows = self.canon.con.execute(
                 "SELECT r.t_from, r.place, c.day, c.gist_uk, r.body FROM canon_participant p "
                 "JOIN record r ON r.id=p.event_id JOIN canon_event c ON c.id=r.id "
-                "WHERE p.entity=? AND r.place IS NOT NULL AND r.t_from BETWEEN ? AND ? "
+                f"WHERE p.entity=? AND {_AT_EVENT} AND r.place IS NOT NULL AND r.t_from BETWEEN ? AND ? "
                 "ORDER BY ABS(r.t_from - ?), r.t_from", (entity, st - self.near, st + self.near, st)).fetchall()
             if not rows:   # nothing near now: the interval between the last known place and the next
                 q = ("SELECT r.t_from, r.place FROM canon_participant p JOIN record r ON r.id=p.event_id "
-                     "WHERE p.entity=? AND r.place IS NOT NULL AND r.t_from {} ? ORDER BY r.t_from {} LIMIT 1")
+                     f"WHERE p.entity=? AND {_AT_EVENT} AND r.place IS NOT NULL "
+                     "AND r.t_from {} ? ORDER BY r.t_from {} LIMIT 1")
                 last = self.canon.con.execute(q.format("<=", "DESC"), (entity, st)).fetchone()
                 nxt = self.canon.con.execute(q.format(">", "ASC"), (entity, st)).fetchone()
                 lname = self.canon.name(last["place"]) if last is not None else ""
