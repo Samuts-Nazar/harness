@@ -95,12 +95,17 @@ PERSON_KEYS = ("name", "role", "appearance", "attitude", "goal", "knows_player",
 PACKAGES = ROOT / "worlds" / "witcher" / "packages"  # bundled game packages (the new-game list)
 # an `attitude` that reads as friendly: a person who knows the player starts as an ally
 # whole words only, so «другий», «подруга», «порада», «недружня», «невірна» do not count
-FRIENDLY = re.compile(r"(?:друг|друга|другом|друзі|друзів|дружн\w*|дружб\w*|дружелюбн\w*|"
+FRIENDLY = re.compile(r"(?:друг|другом|друзі|друзів|дружн\w*|дружб\w*|дружелюбн\w*|"
                       r"приязн\w*|прихильн\w*|тепл\w*|довір\w*|симпат\w*|радий|рада|раді|"
                       r"радіє|люб\w*|вірн\w*)", re.IGNORECASE)
 # a word before it that turns it around («не довіряє», «без симпатії», «ніякої приязні»)
 NEGATION = {"не", "ні", "без", "ніякої", "ніякого", "жодної", "жодного", "аніскільки", "анітрохи",
             "зовсім"}
+# words that may stand between a negation and what it turns around («не дуже дружня»)
+DEGREE = {"дуже", "надто", "особливо", "вже", "таки", "такий", "така", "аж"}
+# «друга» is a friend at the end («вітає друга») or after these («за друга»); followed by another
+# word it is usually "second" («друга дружина»)
+FRIEND_GENITIVE = {"за", "як", "свого", "мого", "твого", "нашого", "старого", "доброго"}
 _UK_WORD = re.compile(r"[\w'’-]+")
 PACE_EN = {"slow": "slow: unhurried, detailed narration; let moments breathe",
            "fast": "fast: short narration that moves straight to what matters"}
@@ -939,7 +944,12 @@ def rung_seed(person: dict[str, Any]) -> str:
         return "stranger"
     words = [w.lower() for w in _UK_WORD.findall(person.get("attitude", ""))]
     for i, w in enumerate(words):
-        if FRIENDLY.fullmatch(w) and not (i and words[i - 1] in NEGATION):
+        friendly = FRIENDLY.fullmatch(w) or (w == "друга" and (
+            i + 1 == len(words) or (i and words[i - 1] in FRIEND_GENITIVE)))
+        before = words[:i]
+        while before and before[-1] in DEGREE:
+            before = before[:-1]
+        if friendly and not (before and before[-1] in NEGATION):
             return "ally"
     return "client"
 
