@@ -748,10 +748,15 @@ class World:
                 " (this went differently than first planned)" if outcome == "differently" else "")
             knowers = [(k, WITNESSED) for k in ce.participants]
             knowers += [(k, HEARD, None) for k in ce.knowers if k not in ce.participants]
+            here = self.here()
+            # a fact nobody knows is the narrator's own scenery; one that happened elsewhere to
+            # nobody named is not ("world" is no character: nothing is retrieved or carried)
+            unseen = not knowers and (here is None or self.map.minutes(place, here) > SITE_MINUTES)
             fid = self.eng.facts.add_campaign(
                 text, source_event_id=ev.id, game_time=at, location=self.map.name(place),
-                notability=ce.notability, knowers=knowers)
-            self.register_news([fid], origin=place)
+                notability=ce.notability, knowers=[("world", HEARD)] if unseen else knowers)
+            if not unseen:
+                self.register_news([fid], origin=place)
         return out
 
     # -- advancing time ---------------------------------------------------------------------------

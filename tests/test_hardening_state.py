@@ -231,3 +231,18 @@ def test_the_narrator_does_not_hear_of_a_death_far_away():
     eng.scene.time = 20
     assert eng.process_natural_deaths()
     assert "died of natural causes" not in text_of(eng.ctx.narrator(eng.scene, "I wait."))
+
+
+def test_a_far_canon_event_with_no_people_is_not_the_narrators_scenery():
+    from test_world import build
+    from harness.world.canon_adapter import ListCanon, ScheduledEvent
+
+    t = 20 * 60 + 30
+    canon = ListCanon([
+        ScheduledEvent("far", t, "palace", (), "The palace roof fell in", (), 0.3),
+        ScheduledEvent("near", t, "tavern", (), "A shutter bangs in the wind", (), 0.3)])
+    eng, w, _ = build(canon=canon)
+    w.tick(t + 10)
+    prompt = text_of(eng.ctx.narrator(eng.scene, "I wait."))
+    assert "shutter bangs" in prompt
+    assert "palace roof" not in prompt
