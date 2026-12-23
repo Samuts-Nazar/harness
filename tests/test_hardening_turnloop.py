@@ -3,6 +3,7 @@ import pytest
 
 from harness.judge import FakeJudge
 from harness.models import INTERRUPTION, PLAYER, UTTERANCE
+from harness.pipeline import ExtractionRejected
 from harness.streaming import InterruptHandle
 from conftest import change, diff, fact, make_engine
 
@@ -54,3 +55,42 @@ def test_a_correction_before_settle_leaves_nothing_of_the_removed_line(correct):
     correct(eng, res.utterances[0].id)
     eng.settle()
     assert ("equipment", "a knife") not in eng.live.snapshot().get("innkeeper", {})
+
+
+# -- a failed slow lane undoes all of the turn, as a failed fast lane does ----------------------
+def test_failed_slow_lane_gives_back_the_reading_minutes(tmp_path, monkeypatch):
+    import test_readable as tr
+
+    monkeypatch.setattr(tr.readable, "DATA_DIR", tmp_path)
+    tr.book(tmp_path)
+    eng, _ = tr.engine(tmp_path, {"narrator": ["N."], "npc": ["Ага."],
+                                  "extractor": ["broken", "broken"],
+                                  "reader": [tr.TERMS, tr.READER_OK]}, {"read_intent": True})
+    tr.give(eng, content={"file": "book.txt"})
+    t0 = eng.scene.time
+    with pytest.raises(ExtractionRejected):
+        eng.turn("*читаю нотатник про джинів*", speakers=["innkeeper"])
+    assert eng.scene.time == t0
+
+
+def test_failed_slow_lane_puts_a_walk_in_back_where_it_was():
+    import test_scene_cast as sc
+
+    eng, *_ = sc.make(["Мірра заходить із вулиці."], ["Мірра"],
+                      extractor_tail=["none", "broken", "broken"])
+    eng.scene.outside = ("myrra",)
+    eng.acquaint(PLAYER, "myrra")
+    with pytest.raises(ExtractionRejected):
+        eng.turn("*Озираюсь.*")
+    assert eng.scene.present == (PLAYER, "horst") and eng.scene.outside == ("myrra",)
+
+
+def test_failed_slow_lane_drops_the_passer_by_it_made():
+    import test_scene_cast as sc
+
+    eng, *_ = sc.make(["Увійшов худий хлопчик-посильний."], ["худий хлопчик-посильний"],
+                      extractor_tail=["none", "broken", "broken"])
+    before = set(eng.profiles)
+    with pytest.raises(ExtractionRejected):
+        eng.turn("*Озираюсь.*")
+    assert set(eng.profiles) == before and eng.scene.present == (PLAYER, "horst")

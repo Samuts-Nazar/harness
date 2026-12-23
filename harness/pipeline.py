@@ -238,6 +238,8 @@ class _Slow:
     raw: Future[_Captured] | None = None
     fast_s: float = 0.0
     marks: tuple[int, int, int] = (0, 0, 0)  # judgments, provider calls, devlog at turn start
+    read_minutes: int = 0  # already on the clock when the turn's reading happened
+    admitted: list[tuple[Event, bool, bool]] = field(default_factory=list)  # see `_unadmit`
 
 
 @dataclass
@@ -2026,6 +2028,7 @@ class Engine:
                          self.ctx.extractor(sc, segments, [o.for_narrator() for o in outcomes]))
             slow.fast_s = time.monotonic() - t_start - waited
             slow.marks = marks
+            slow.read_minutes, slow.admitted = read_minutes, list(self._admitted)
         except Exception:
             if launch is not None:
                 for _, fut in launch.chains.values():
@@ -2107,10 +2110,8 @@ class Engine:
                 sc.time = real_time
                 for ev in slow.turn_events:
                     self.log.rollback(ev.id, "turn failed")
-                    if ev.type == SCENE_ENTRY:  # a person the narration brought in (task LD-9)
-                        sc.present = tuple(c for c in sc.present
-                                           if c != ev.payload["character"])
-                sc.time = slow.time  # the turn's minutes did not happen
+                self._unadmit(slow.admitted)  # people the narration brought in (task LD-9)
+                sc.time = slow.time - slow.read_minutes  # the turn's minutes did not happen
                 self.after_settle.clear()
                 self.refresh_memory()
                 self.slow_failure = e
