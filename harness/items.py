@@ -61,7 +61,7 @@ def resolve(text: str, character: str, state: State) -> str | None:
     if exact:
         return None
     part = [(abs(len(n) - len(want)), e) for e, n in cands
-            if n and (want in n or n in want)]
+            if n and (f" {want} " in f" {n} " or f" {n} " in f" {want} ")]  # whole words
     if not part:
         return None
     part.sort(key=lambda t: t[0])

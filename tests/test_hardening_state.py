@@ -200,3 +200,14 @@ def test_a_dropped_move_does_not_leave_the_container_open():
     diff = validate_diff({"state_changes": [move]}, present=["bard"], sources={"narration"},
                          state=state)
     assert diff.changes == [] and len(diff.dropped) == 1
+
+
+def test_an_item_is_not_resolved_by_a_part_of_a_word():
+    from harness import items
+
+    state: dict = {}
+    apply(state, StateChange("bard", "inventory", "add", "monkey figurine", id="item:monkey-figurine"))
+    assert items.resolve("key", "bard", state) is None
+    assert items.resolve("monkey", "bard", state) == "item:monkey-figurine"
+    apply(state, StateChange("bard", "inventory", "add", "key", id="item:key"))
+    assert items.resolve("monkey box", "bard", state) is None
