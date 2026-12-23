@@ -5,6 +5,7 @@ import test_readable as tr
 from harness.judge import FakeJudge, JudgeError, default_fake_judge
 from harness.models import PLAYER
 from harness.outcome import OUTCOME
+from harness.providers import ProviderError
 from harness.state import StateChange
 from conftest import diff, fact, make_engine, narr
 from test_names import make
@@ -103,3 +104,31 @@ def test_the_narration_is_not_skipped_when_the_director_is_down():
     eng.log.append("narration", game_time=0, location="Inn", payload={"text": "earlier"})
     res = eng.turn("Hello.")
     assert res.narration == "The room is quiet."
+
+
+def test_a_turn_stands_when_the_actions_of_the_narration_cannot_be_listed():
+    eng, _ = make_engine({"narrator": ["The bard stands up."],
+                          "extractor": [ProviderError("down"), diff()]}, narration="prose")
+    assert eng.turn("I wait", speakers=[]).narration == "The bard stands up."
+
+
+def test_a_turn_stands_when_the_resolution_of_an_attack_cannot_be_narrated():
+    eng, _ = make_engine({"narrator": [narr("N.", actions=["Spy stabs Geralt"]),
+                                       ProviderError("down")],
+                          "extractor": [diff()]},
+                         outcomes=True,
+                         judge=Down(rules={"outcome_attempt": False, "outcome_verdict": "fails",
+                                           "npc_act_against_player": True}))
+    res = eng.turn("I wait", speakers=[])
+    assert res.narration == "N." and eng.log.active([OUTCOME])
+
+
+def test_a_rewritten_line_is_kept_when_it_cannot_be_checked():
+    eng, _ = make_engine({"narrator": [narr("N.")], "npc": ["The king is dead.", "Good day."],
+                          "extractor": [diff()] * 2},
+                         judge=Down("challenge_still_has",
+                                    rules={"knowledge_channel": "none"}))
+    eng.facts.add_canon("The inn is old.", knowers=[("innkeeper", "told")])
+    line = eng.turn("hello", speakers=["innkeeper"]).utterances[0]
+    out = eng.challenge_line(line.id, "he cannot know that")
+    assert out.regenerated and eng.log.last_npc_utterance().payload["text"] == "Good day."

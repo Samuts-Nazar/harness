@@ -80,3 +80,13 @@ def test_an_npc_whose_act_worked_stands_over_the_player():
     _outcome(e, actor="yen", verdict="works")
     got = e.ctx.situation("yen", e.scene)
     assert (got.power, got.stakes) == ("self", "high")
+
+
+def test_what_an_npc_said_before_someone_walked_in_is_not_listed_as_just_said():
+    eng, prov = make_engine({"narrator": [narr("N.")] * 2, "npc": ["The beer is sour.", "Hm."],
+                             "extractor": [diff()] * 3})
+    eng.turn("hello", speakers=["innkeeper"])
+    eng.enter_scene("spy")
+    eng.turn("hello again", speakers=["innkeeper"])
+    prompt = [m for model, m in prov.calls if model == "npc"][-1][-1]["content"]
+    assert "What you have already said" not in prompt
