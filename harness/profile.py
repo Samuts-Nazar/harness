@@ -31,6 +31,7 @@ from .style import WORLDS, split_npc_output
 BINS = ("1", "2-3", "4-7", "8-15", "16-30", "31+")
 MIN_LINES = 50
 _DASH = re.compile(r"^\s*[—–]")
+_QUESTION = re.compile(r"\?[!?.…]*\s*$")  # «?», «?!», «?..»
 
 
 @dataclass
@@ -55,7 +56,7 @@ def _line(para: str, idx: int, names: Sequence[str] = ()) -> DialogueLine | None
     words = len(out.speech.split())
     if not words:
         return None
-    return DialogueLine(out.speech, list(out.beats), words, out.speech.rstrip().endswith("?"),
+    return DialogueLine(out.speech, list(out.beats), words, bool(_QUESTION.search(out.speech)),
                         bool(out.beats), idx)
 
 
@@ -120,9 +121,10 @@ def profile_from_text(text: str, source: str) -> WorldProfile:
         if prev is not None:
             gap = [paras[j] for j in range(prev + 1, l.paragraph) if j not in pos]
             pairs += 1
+            gap = [g for g in gap if not _DASH.match(g)]  # a wordless dash is no narration
             if gap:
                 between += 1
-                narr_words.extend(len(g.split()) for g in gap if not _DASH.match(g))
+                narr_words.extend(len(g.split()) for g in gap)
             run = run + 1 if l.paragraph == prev + 1 else (runs.append(run) or 1)
         else:
             run = 1
