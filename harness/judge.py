@@ -134,7 +134,7 @@ class DecisionJudge(Judge):
         check_decision_model(model)
         self.model, self.url = model, url
         self.spend = spend or Spend()
-        self._headers = {"Authorization": f"Bearer {api_key}"}
+        self._headers = {"Authorization": f"Bearer {api_key.strip()}"}
         self._client = client or httpx.Client(timeout=timeout)
         self.retries, self.backoff, self._sleep = retries, backoff, sleep
         self.calls = 0

@@ -29,7 +29,7 @@ class Embedder(Protocol):
 class OpenRouterEmbedder:
     def __init__(self, model: str, api_key: str | None = None, *, timeout: float = 60.0,
                  client: httpx.Client | None = None) -> None:
-        key = api_key or os.environ.get("OPENROUTER_API_KEY")
+        key = (api_key or os.environ.get("OPENROUTER_API_KEY") or "").strip()
         if not key:
             raise RuntimeError("OPENROUTER_API_KEY is not set")
         self.model = model

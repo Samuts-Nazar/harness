@@ -101,7 +101,8 @@ class OpenRouterProvider:
                  session_id: str | None = None) -> None:
         """`session_id`: OpenRouter sticky routing (up to 256 characters; the same session goes
         to the same provider endpoint for about ten idle minutes, so the prompt cache is hit)."""
-        key = api_key or os.environ.get("OPENROUTER_API_KEY")
+        # stripped: a header with a stray newline is refused by an error that quotes it in full
+        key = (api_key or os.environ.get("OPENROUTER_API_KEY") or "").strip()
         if not key:
             raise RuntimeError("OPENROUTER_API_KEY is not set")
         self._headers = {"Authorization": f"Bearer {key}"}
