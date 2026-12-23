@@ -56,3 +56,29 @@ def test_a_death_of_old_age_in_a_turn_that_failed_did_not_happen(tmp_path):
     with pytest.raises(BudgetExceeded):
         w.play("Добрий вечір.", speakers=["innkeeper"])
     assert snapshot(eng, w) == before and man.id not in eng.dead()
+
+
+# -- a name the player types without its capital, in an action others only see ---------------------
+def test_an_onlooker_does_not_read_a_known_name_typed_in_lower_case():
+    people = [*PROFILES, CharacterProfile("marko", "Марко", "Писар.", appearance="худий писар")]
+    eng = Engine(Models(False), people, Scene("Корчма", (PLAYER, "horst", "marko"), time=0),
+                 models=ModelConfig(), judge=FakeJudge(), narration="prose", record_language=None)
+    eng.names.learn(PLAYER, "marko", how="told", scene=eng.scene)
+
+    def seen_by_horst(text):
+        ev = eng._event(ACTION, [PLAYER], {"text": text, "actor": PLAYER})
+        return eng.ctx._seen(ev, "horst")
+
+    assert "марка" not in seen_by_horst("показую на марка пальцем")
+    assert "худий писар" in seen_by_horst("показую на марка пальцем")
+    eng.names.learn("horst", "marko", how="told", scene=eng.scene)
+    assert "марка" in seen_by_horst("показую на марка пальцем")
+
+
+def test_an_ordinary_word_in_the_players_action_is_left_alone():
+    """He has never heard of Марко: «марку» is the coin."""
+    people = [*PROFILES, CharacterProfile("marko", "Марко", "Писар.", appearance="худий писар")]
+    eng = Engine(Models(False), people, Scene("Корчма", (PLAYER, "horst"), time=0),
+                 models=ModelConfig(), judge=FakeJudge(), narration="prose", record_language=None)
+    ev = eng._event(ACTION, [PLAYER], {"text": "кладу марку на стіл", "actor": PLAYER})
+    assert "кладу марку на стіл" in eng.ctx._seen(ev, "horst")

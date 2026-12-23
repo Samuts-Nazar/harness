@@ -267,8 +267,12 @@ class ContextBuilder:
     def _seen(self, e: Event, viewer: str | None = None) -> str:
         if e.type == ACTION:
             actor = e.payload.get("actor")
-            if actor:  # the player's own action, as written
-                return f"[you see] {self.ref(viewer, actor, e.id)} does: {e.payload['text']}"
+            if actor:  # the player's own action, as written; a name he knew when he wrote it is
+                text = e.payload["text"]  # a name also where he left out the capital letter
+                if self.names and viewer is not None:
+                    text = self.names.mask(viewer, text,
+                                           typed=self.names.known_map(actor, before=e.id))
+                return f"[you see] {self.ref(viewer, actor, e.id)} does: {text}"
             return f"[you see] {self.mask(viewer, e.payload['text'])}"
         return self._line(e, viewer)
 

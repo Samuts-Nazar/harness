@@ -14,7 +14,7 @@ everyone (tests, minimal setups).
 from __future__ import annotations
 
 import re
-from typing import Iterable, Mapping
+from typing import Collection, Iterable, Mapping
 
 from .eventlog import EventLog
 from .glossary import ENDINGS, Glossary
@@ -250,14 +250,16 @@ class Names:
                 and not (also_heard and self._pattern(c).search(also_heard))]
 
     def mask(self, viewer: str | None, text: str, before: int | None = None,
-             known: frozenset[str] | None = None) -> str:
-        """`text` with the names `viewer` does not know replaced by their appearance."""
+             known: frozenset[str] | None = None, *, typed: Collection[str] = ()) -> str:
+        """`text` with the names `viewer` does not know replaced by their appearance. `typed`:
+        characters whose name counts without its capital letter too (the player's own typing)."""
         if viewer is None or not text:
             return text
         known = frozenset(self.known_map(viewer, before)) if known is None else known
         for c in self.profiles:
             if self.hidden(c) and c != viewer and c not in known:
-                text = self._write(c, text, self.label(c))
+                text = (self._pattern(c).sub(lambda _m: self.label(c), text) if c in typed
+                        else self._write(c, text, self.label(c)))
         return text
 
     def named(self, cid: str, text: str) -> bool:
