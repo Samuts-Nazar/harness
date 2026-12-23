@@ -215,3 +215,12 @@ def test_a_mention_is_a_canon_person_only_by_a_form_of_the_whole_word():
                          ("Яроша", "char:yarosh"), ("старості", "char:yarosh"), ("Мірка", "char:mirko")]:
         assert cast.identify(mention) == who, mention
 
+
+def test_people_admitted_before_a_reopen_are_still_acquainted_by_canon():
+    from harness.canon.play import CanonCast, CanonPlay
+    c, _ = _canon()
+    eng = _engine()
+    CanonCast(CanonPlay.at(c, 3, 19, "place:owl")).admit(eng, "char:bart")
+    again = CanonCast(CanonPlay.at(c, 3, 19, "place:owl"))     # reopened: a fresh bridge
+    mirko = again.admit(eng, "char:mirko")
+    assert eng.names.knows(mirko, "bart") and eng.names.knows("bart", mirko)

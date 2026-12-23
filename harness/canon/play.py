@@ -530,6 +530,11 @@ class CanonCast:
         before the start know them by name (a reopened campaign has the profile already)."""
         if entity not in self.play.made and cid_of(entity) in eng.profiles:
             self.play.made[entity] = cid_of(entity)
+        with self.canon._lock:   # people a reopened campaign already has, not yet in `made`
+            persons = [r["id"] for r in self.canon.con.execute("SELECT id FROM entity WHERE type='person'")]
+        for other in persons:
+            if other != entity and other not in self.play.made and cid_of(other) in eng.profiles:
+                self.play.made[other] = cid_of(other)
         cid = self.play.ensure_character(eng, entity)
         for other, ocid in list(self.play.made.items()):
             if other != entity and ocid in eng.profiles and self.play._acquainted(entity, other):
