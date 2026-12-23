@@ -4,6 +4,13 @@ from __future__ import annotations
 import tempfile
 import time
 
+import pytest
+
+from app import newgame
+from app.campaigns import open_campaign
+from app.game import Game
+from app.stacks import fake_stack
+from app.vizima import open_vizima
 from app.tests.test_app import _no_local_character_file, make  # noqa: F401 - autouse fixture
 
 
@@ -46,3 +53,24 @@ def test_narration_cut_before_its_first_word_does_not_appear_after_reopening(mon
     assert "narr" not in [k for k, _ in page(g)]
     again = make(root=root)
     assert page(again) == page(g)
+
+
+@pytest.mark.parametrize("first,other", [("vizima", "inn"), ("inn", "vizima")])
+def test_the_current_campaign_continues_as_what_it_is(first, other):
+    """The app restarted with another --campaign: the flag chooses what a new game is, the saved
+    one is not continued with the other scene's world, title and intro."""
+    stack, root = fake_stack(), tempfile.mkdtemp(prefix="harness-kind-")
+    make_ = {"inn": lambda new: open_campaign(stack, root=root, new=new),
+             "vizima": lambda new: open_vizima(stack, root=root, new=new, canon_db=False)}
+
+    def app(kind):
+        return Game(newgame.opener(stack, root=root, fallback=make_[kind], canon_db=False), pace=0)
+
+    g = app(first)
+    g.start_turn("Привіт.")
+    g.wait_idle()
+    again = app(other)
+    assert again.camp.name == g.camp.name
+    a, b = g.state(), again.state()
+    assert (a["title"], a["transcript"][0], again.places()) == \
+        (b["title"], b["transcript"][0], g.places())

@@ -43,7 +43,7 @@ from harness.world.world import World
 from . import vizima as viz
 from .campaigns import (
     CAMPAIGNS, Campaign, Recorder, Stack, Translator, _pointer, seed_player_inventory,
-    seed_player_state,
+    open_campaign, seed_player_state,
 )
 from .character import MAX_FILE, derive_traits
 from .inks import INK_RE
@@ -1175,13 +1175,19 @@ def kind_of(name: str, root: Path | str) -> str | None:
 def opener(stack: Stack, *, root: Path | str = CAMPAIGNS,
            fallback: Callable[[bool], Campaign], canon_db: Any = None
            ) -> Callable[[bool], Campaign]:
-    """The app's `open_campaign(new)`: continue the current campaign when it was made from a
-    package, else whatever `fallback` opens (the Vizima or the inn campaign)."""
+    """The app's `open_campaign(new)`: continue the current campaign as what it was made (a
+    package, the Vizima or the inn one), else whatever `fallback` opens; `fallback` also makes
+    every new campaign."""
     def open_(new: bool) -> Campaign:
         cur = _pointer(Path(root))
         if not new and cur.exists():
             name = cur.read_text().strip()
-            if name and kind_of(name, root) == KIND:
+            kind = kind_of(name, root) if name else None
+            if kind == KIND:
                 return reopen(stack, name, root=root, canon_db=canon_db)
+            if kind == viz.KIND:
+                return viz.open_vizima(stack, root=root, canon_db=canon_db)
+            if name.startswith("inn-") and Engine.campaign_exists(name, root):
+                return open_campaign(stack, root=root)  # the inn campaign stores no kind
         return fallback(new)
     return open_
