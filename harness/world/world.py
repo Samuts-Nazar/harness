@@ -20,6 +20,7 @@ from ..judge import JudgeError, Question, choice_q, score_q, yes_no_q
 from ..models import (
     HEARD, PLAYER, UTTERANCE, WITNESSED, CharacterProfile, Event, Fact, Scene,
 )
+from ..names import name_player
 from ..providers import ProviderError
 from . import clock as clk
 from . import news as nw
@@ -45,7 +46,7 @@ AGENT_PHRASES = {
     A_REPORT: "went to report what happened to {authority}",
     A_TELL: "told neighbours and passers-by what happened",
     A_HIDE: "kept quiet and stayed out of sight",
-    A_SEEK: "went looking for the player",
+    A_SEEK: "went looking for {me}",
 }
 AGENT_OPTION_TEXT = {
     A_ROUTINE: "goes on with the usual routine at home or at work",
@@ -353,6 +354,9 @@ class World:
                       hop: int) -> Event:
         p = ne.payload
         true = nw.about_the_stranger(p["text"])
+        if not self.eng.names.knows(col.id, PLAYER):  # word of mouth has no name it never heard
+            true = self.eng.names.replace(PLAYER, true, "the stranger")
+            true = true[:1].upper() + true[1:]
         origin_name = self.map.name(p["origin"])
         dist = self.map.minutes(p["origin"], col.place)
         state = [f"Event (what truly happened): {true}", f"Where: {origin_name}",
@@ -593,7 +597,9 @@ class World:
         place, arrives = spot, end
         auth: Collective | None = meta["auth"]
         home = self.cast.get(c, spot)
-        phrase = AGENT_PHRASES[kind].format(authority=auth.name if auth else "the authorities")
+        me = self.eng.names.ref(c, PLAYER)  # a private note of `c`: by what `c` knows of him
+        phrase = AGENT_PHRASES[kind].format(authority=auth.name if auth else "the authorities",
+                                            me=me)
         if kind == A_ROUTINE:
             place = home
             arrives = end + self.map.minutes(spot, home)
@@ -623,7 +629,7 @@ class World:
             self.eng.facts.add_campaign(text, source_event_id=ev.id, game_time=end,
                                         location=self.map.name(spot), notability=0.4,
                                         knowers=[(c, WITNESSED, None)])
-            self.eng.intents.set(c, f"tell the player that I {phrase}",
+            self.eng.intents.set(c, f"tell {me} that I {phrase}",
                                  self._scene_at(spot, end), cause_id=ev.id)
         return ev
 
@@ -738,7 +744,7 @@ class World:
             done.add(ce.id)
             if outcome == "not_happen":
                 continue
-            text = (new_summary or ce.summary) + (
+            text = name_player(new_summary or ce.summary, self.eng.names.real(PLAYER)) + (
                 " (this went differently than first planned)" if outcome == "differently" else "")
             knowers = [(k, WITNESSED) for k in ce.participants]
             knowers += [(k, HEARD, None) for k in ce.knowers if k not in ce.participants]

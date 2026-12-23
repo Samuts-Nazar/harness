@@ -24,6 +24,22 @@ FALLBACK_LABEL = "незнайомець"
 # How a character came to know the name.
 OWN, ACQUAINTED, INTRODUCED, TOLD, OVERHEARD, CANON, PLAYER_SAID = (
     "own", "acquainted", "introduced", "told", "overheard", "canon", "player")
+# How a model writes the player character into an English record: the engine's own id/word for him
+# ("the player", "Player asks", "nods to player"). Other players (a lute player, a dice game) stay.
+_PLAYER_REF = re.compile(
+    r"\b[Tt]he [Pp]layer(?:[ -][Cc]haracter)?(?![\w-])(?! of (?:the |a )?(?:lute|flute|fiddle|harp|pipe|drum))"
+    r"|\b[Pp]layer [Cc]haracter(?![\w-])"
+    r"|(?:^|(?<=[.!?] ))Player(?![\w-])"
+    r"|(?:(?<=\bto )|(?<=\bfrom )|(?<=\bwith )|(?<=\bat )|(?<=\bfor )|(?<=\bby )|(?<=\bof )|(?<=\babout ))"
+    r"player(?![\w-])")
+
+
+def name_player(text: str, name: str) -> str:
+    """A record's text with "the player" written as `name`. What a reader does not know of that
+    name is still replaced by the appearance when the record is rendered (`Names.mask`)."""
+    return _PLAYER_REF.sub(lambda _m: name, text) if name and text else text
+
+
 _END = "(?:" + "|".join((*ENDINGS, "о")) + ")"  # "о": the vocative of names in -а (Ельзо!)
 
 
@@ -157,6 +173,10 @@ class Names:
             if self.hidden(c) and c != viewer and c not in known:
                 text = self._pattern(c).sub(self.label(c), text)
         return text
+
+    def replace(self, cid: str, text: str, with_: str) -> str:
+        """`text` with every form of `cid`'s name written as `with_`."""
+        return self._pattern(cid).sub(lambda _m: with_, text)
 
     def known_ids(self, viewer: str | None) -> list[str]:
         """Characters whose real name `viewer` may see."""

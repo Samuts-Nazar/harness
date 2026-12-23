@@ -34,7 +34,7 @@ from .judge import (
 )
 from . import knowledge, relations
 from .memory import CharacterMemory, MemoryDeriver, MemoryWriter
-from .names import INTRODUCED, OVERHEARD, PLAYER_SAID, TOLD as NAME_TOLD, Names
+from .names import INTRODUCED, OVERHEARD, PLAYER_SAID, TOLD as NAME_TOLD, Names, name_player
 from .player_guard import PLAYER_ACT_Q, flag_player_acts, split_sentences, strip_player_quotes
 from .player_input import (
     ACTION as PART_ACTION, SPEECH as SPEECH_PART, Part, has_action, render_for_model, split_input,
@@ -632,6 +632,17 @@ class Engine:
                             item[f] = by_name.get(v.strip().lower(), v)
         return data
 
+    def _name_the_player(self, data: Any) -> Any:
+        """The extractor sees the player character's id ("player") and writes him as "the
+        player" in records; a record names him, like anyone else (masked at retrieval)."""
+        me = self.names.real(PLAYER) if PLAYER in self.profiles else ""
+        if isinstance(data, dict):
+            for key, field in (("new_facts", "content"), ("state_changes", "item")):
+                for entry in data.get(key) or []:
+                    if isinstance(entry, dict) and isinstance(entry.get(field), str):
+                        entry[field] = name_player(entry[field], me)
+        return data
+
     # -- narrator -------------------------------------------------------
     def _speech_judged(self, text: str) -> bool:
         """The judge's verdict on narrator speech (network only; safe in a worker)."""
@@ -1110,7 +1121,8 @@ class Engine:
             raw, first_raw = (first_raw, None) if first_raw is not None else (
                 self._complete("extractor", messages), None)
             try:
-                diff = validate_diff(self._ids_for_names(self._fix_tree(parse_diff(raw))),
+                diff = validate_diff(
+                    self._name_the_player(self._ids_for_names(self._fix_tree(parse_diff(raw)))),
                                      present=sc.present, sources=sources,
                                      state=self.live.snapshot(), characters=everyone,
                                      texts=dict(segments), fuzzy=self.ctx.item_ids)

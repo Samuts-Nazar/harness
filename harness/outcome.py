@@ -211,7 +211,7 @@ def record_outcome(eng: "Engine", o: Outcome, cause: Event | None) -> tuple[Outc
 
 def record_death(eng: "Engine", o: Outcome, cause: Event) -> Event:
     return eng._event(CHARACTER_DEATH, [PLAYER],
-                      {"text": f"The player character dies: {o.text}", "reason": o.reason,
+                      {"text": f"{eng.ctx.name(PLAYER)} dies: {o.text}", "reason": o.reason,
                        "outcome_event": o.event_id}, notability=1.0, cause_id=cause.id)
 
 
