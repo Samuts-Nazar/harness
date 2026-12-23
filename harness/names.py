@@ -43,6 +43,22 @@ def name_player(text: str, name: str) -> str:
 _END = "(?:" + "|".join((*ENDINGS, "о")) + ")"  # "о": the vocative of names in -а (Ельзо!)
 
 
+# near-spellings of a name a model writes: a soft sign or an apostrophe lost or added («Зоска» for
+# «Зоська»), or г for ґ
+_SOFT = str.maketrans("", "", "ь'’ʼ")
+_DATIVE = {"к": "ц", "г": "з", "х": "с"}  # Зоська -> Зосьці, Ольга -> Ользі
+_CAPITAL = re.compile(r"(?<![\w'’ʼ-])[А-ЯҐЄІЇ][\w'’ʼ]*")
+
+
+def _fold(word: str) -> str:
+    return word.lower().translate(_SOFT).replace("ґ", "г")
+
+
+def _opens_sentence(text: str, at: int) -> bool:
+    before = text[:at].rstrip(" \t\"«»“”„(—–-")
+    return not before or before[-1] in ".!?…:\n"
+
+
 def _stem(name: str, glossary: Glossary | None) -> str:
     if glossary is not None:
         for e in glossary.entries:
@@ -78,9 +94,12 @@ class Names:
         pat = self._patterns.get((cid, name))
         if pat is None:
             words = name.split()
-            parts = [re.escape(_stem(w, self.glossary) if i == len(words) - 1 else w)
-                     for i, w in enumerate(words)]
-            pat = re.compile(r"(?<!\w)" + r"\s+".join(parts) + _END + r"(?!\w)", re.IGNORECASE)
+            stem = _stem(words[-1], self.glossary) if words else name
+            last = re.escape(stem) + _END
+            if words and words[-1].lower().endswith(("ка", "га", "ха")) and len(stem) > 2:
+                last = f"(?:{last}|{re.escape(stem[:-1] + _DATIVE[stem[-1].lower()])}і)"
+            parts = [*(re.escape(w) for w in words[:-1]), last]
+            pat = re.compile(r"(?<!\w)" + r"\s+".join(parts) + r"(?!\w)", re.IGNORECASE)
             self._patterns[(cid, name)] = pat
         return pat
 
@@ -97,6 +116,46 @@ class Names:
     def named_in(self, text: str) -> list[str]:
         """Ids of every character (hidden or not) whose name occurs in `text`."""
         return [c for c in self.profiles if self._pattern(c).search(text)]
+
+    def canonical(self, text: str) -> tuple[str, list[tuple[str, str]]]:
+        """`text` with near-spellings of any character's name written the one way the profile
+        writes it, and the (name, form) pairs replaced. Only capitalised words, only names of four
+        letters and more; a word that is any character's own name is never touched, and г for ґ
+        only inside a sentence («Грім» opening one is thunder)."""
+        stems: dict[str, set[tuple[str, str]]] = {}  # folded -> {(stem, full name)}
+        right: set[str] = set()
+        for p in list(self.profiles.values()):  # a worker thread may read while one is admitted
+            for w in p.name.split():
+                if w[:1].isupper():
+                    stem = _stem(w, self.glossary)
+                    right |= {w.lower(), stem.lower()}
+                    if len(_fold(stem)) >= 4:
+                        stems.setdefault(_fold(stem), set()).add((stem, p.name))
+        found: list[tuple[str, str]] = []
+        endings = sorted((*ENDINGS, "о"), key=len, reverse=True)
+
+        def sub(m: "re.Match[str]") -> str:
+            word = m.group(0)
+            low = word.lower()
+            splits = [(word[: len(word) - len(e)], word[len(word) - len(e):])
+                      for e in endings if low.endswith(e)]
+            if low in right or any(x.lower() in right for x, _ in splits):
+                return word
+            for x, end in splits:
+                hit = stems.get(_fold(x), set())
+                if len({s.lower() for s, _ in hit}) != 1:
+                    continue
+                stem, name = min(hit)
+                if end and stem.lower().rstrip("ь") == x.lower():
+                    continue  # «Лорєля» is how «Лорєль» declines
+                only_g = x.lower().translate(_SOFT) != stem.lower().translate(_SOFT)
+                if only_g and _opens_sentence(text, m.start()):
+                    continue
+                found.append((name, word))
+                return stem + end
+            return word
+
+        return (_CAPITAL.sub(sub, text) if stems else text), found
 
     # -- the registry -----------------------------------------------------------------------
     def events(self, viewer: str | None = None) -> list[Event]:

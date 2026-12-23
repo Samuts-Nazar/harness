@@ -590,14 +590,14 @@ class Engine:
     def _fix_names(self, text: str, where: str) -> str:
         """The text with every known name variant replaced by its canonical form (glossary).
         Thread-safe; what was replaced is reported at the end of the turn."""
-        g = self.glossary
-        if g is None or not text:
+        if not text:
             return text
-        new, found = g.fix(text)
-        if found:
+        new, found = self.glossary.fix(text) if self.glossary else (text, [])
+        new, spelled = self.names.canonical(new)  # invented and package people too
+        pairs = [(f.canonical, f.form) for f in found] + spelled
+        if pairs:
             with self._fixes_lock:
-                self._fixes.extend({"where": where, "canonical": f.canonical, "form": f.form}
-                                   for f in found)
+                self._fixes.extend({"where": where, "canonical": c, "form": f} for c, f in pairs)
         return new
 
     def _fix_tree(self, node: Any) -> Any:
