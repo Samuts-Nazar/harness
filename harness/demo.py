@@ -25,7 +25,7 @@ from .policy import (
     DEFAULT_EXTRACTOR, DEFAULT_JUDGE_FIRST, DEFAULT_JUDGE_LLM, DEFAULT_NARRATOR, DEFAULT_NPC,
     FALLBACKS, Spend,
 )
-from .settings import DEFAULT_OUTPUT_LANGUAGE
+from .settings import DEFAULT_DIALOGUE, DEFAULT_NARRATION, DEFAULT_OUTPUT_LANGUAGE
 from .providers import FakeProvider, OpenRouterProvider, Provider
 from .state import StateChange
 from .streaming import InterruptHandle
@@ -147,7 +147,10 @@ def main(argv: list[str] | None = None) -> None:
     # the demo starts fresh; the log is in memory, so stale memory files would only confuse
     eng = Engine(provider, PROFILES, Scene("Roadside inn", ("innkeeper", "bard"), 18 * 60),
                  models=models, judge=judge, campaign_dir=camp, output_language=a.language,
-                 parallel=False if a.sequential else None)
+                 parallel=False if a.sequential else None,
+                 # the offline script is written for the JSON narrator and fixed speakers per turn
+                 narration=DEFAULT_NARRATION if a.live else "json",
+                 dialogue=DEFAULT_DIALOGUE if a.live else "classic")
     print(f"[turn mode: {'parallel' if eng.parallel else 'sequential'}; language: {a.language}]")
     # background knowledge the characters bring to the scene (without it, the output check
     # correctly refuses every local detail an NPC invents)
