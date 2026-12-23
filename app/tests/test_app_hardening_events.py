@@ -3,6 +3,7 @@ were dropped) is told to start over instead of staying silent or showing a gap (
 from __future__ import annotations
 
 import tempfile
+import time
 
 from starlette.testclient import TestClient
 
@@ -20,6 +21,7 @@ def test_a_cursor_from_before_a_restart_gets_a_reset():
     g = make(root=root)
     turn(g, "Привіт.")
     cursor = sse(TestClient(create_app(g)))[-1]["seq"]  # what the open page has seen
+    time.sleep(1)  # a real restart takes longer than this
     again = make(root=root)  # the app was restarted
     got = again.events_after(cursor)
     assert [e["type"] for e in got] == ["reset"] and got[0]["seq"] > cursor
