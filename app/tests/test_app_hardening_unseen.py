@@ -99,3 +99,27 @@ def test_a_cut_ends_one_passage_not_the_next_one_of_the_turn(monkeypatch):
     g.wait_idle()
     shown = [t for k, t in page(g) if k == "narr"]
     assert len(shown) == 2 and TAIL not in shown[0] and shown[1] == "Клинок падає на підлогу."
+
+
+def test_a_press_just_as_a_passage_ends_does_not_hide_the_next_one(monkeypatch):
+    """The last word is told and the passage is being closed: there is nothing left to cut."""
+    g = make(pace=0)
+    real, emit = g.eng.turn, g._emit
+    pressed = []
+
+    def late(type, **kw):
+        emit(type, **kw)
+        if type == "narr_end" and not pressed:
+            pressed.append(g.interrupt())
+
+    def turn(text, **kw):
+        res = real(text, **kw)
+        kw["on_narration"]("Клинок падає на підлогу.")
+        return res
+
+    monkeypatch.setattr(g.eng, "turn", turn)
+    monkeypatch.setattr(g, "_emit", late)
+    g.start_turn("Дивлюсь навколо.")
+    g.wait_idle()
+    assert pressed == ["none"]
+    assert [t for k, t in page(g) if k == "narr"] == [TEXT, "Клинок падає на підлогу."]

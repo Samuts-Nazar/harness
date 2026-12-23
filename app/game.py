@@ -1025,8 +1025,8 @@ class Game:
             cut = self.skip_narration
             if self.handle is None or not self.handle.requested:
                 self.skip_narration = False  # ✋ ends this passage, not the next one of the turn
+            self.phase = "thinking"  # nothing is left to cut: a later press is not kept for it
         self._emit("narr_end", cut=cut)
-        self.phase = "thinking"
 
     def _decisions(self, turn: DecisionCount | None, where: str) -> dict[str, Any] | None:
         """The turn's decision count with the running scene (same location) and session totals."""
