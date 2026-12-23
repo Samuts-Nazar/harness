@@ -734,7 +734,7 @@ class Engine:
                 ok = False
             elif self.scene_cast is not None and (
                     why := self._cast_review(out, admitted, attempt, cast)) is not None:
-                notes.append(why)
+                notes.append(self.names.mask(PLAYER, why))  # it may name a stranger
                 ok = False
             elif self._apply_player_act_check(out, acts_fut, attempt):  # nothing left after drops
                 notes.append("Do not decide what the player character does or says.")
