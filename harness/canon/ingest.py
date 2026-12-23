@@ -311,6 +311,8 @@ class Ingestor:
             else:
                 msgs = extract.event_prompt(text, list(self.entities.values()), prior[-14:])
             try:
+                if self.replay and self.raw_dir:   # it failed in the saved run: its halves may be there
+                    raise extract.JsonFailure(f"no saved reply for {name}")
                 obj, fails = extract.ask_json(self.provider, self.model, msgs)
             except extract.JsonFailure as e:
                 self.stats["window_failures"] += 1

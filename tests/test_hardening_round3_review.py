@@ -54,3 +54,22 @@ def test_a_judge_that_did_not_answer_is_not_a_no_for_the_whole_campaign(canon):
     assert play.know_from_life(eng, "char:bart", topic, Down()) is None
     assert play.know_from_life(eng, "char:bart", topic,
                                FakeJudge({"background_knowledge": True})) is not None
+
+
+def test_a_replay_of_a_run_with_a_failed_window_asks_no_model(tmp_path):
+    """A window whose reply never parsed has no saved file (a longer one has only its two halves):
+    replaying the run (documented as "no API calls") asked the model for that window again."""
+    src = tmp_path / "book.txt"
+    src.write_text(ci.TEXT, encoding="utf-8")
+
+    def run(replies, **kw):
+        prov = FakeProvider({"m": replies})
+        rep = Ingestor(prov, "m", src, tmp_path / "c.db", raw_dir=tmp_path / "raw", first=4, last=12,
+                       chapters=ci.CHAPTERS, log=lambda *_: None, **kw).run()
+        return rep, prov
+
+    j = json.dumps
+    first, _ = run([j(ci.ENT), *["cut off"] * 2, j(ci.W1)])
+    assert first["window_failures"] == 1 and first["counts"]["canon_event"] == 2
+    again, prov = run([], replay=True)
+    assert prov.calls == [] and again["counts"] == first["counts"]
