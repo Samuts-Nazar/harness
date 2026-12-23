@@ -312,7 +312,9 @@ def _time_of_day(c: _Checker, f: str, v: Any) -> int | None:
         c.err(f, "Тут має бути час.", "Напишіть, наприклад, time: \"20:00\" або time: вечір.")
         return None
     if isinstance(v, int):  # YAML 1.1 reads 20:00 as 1200 (base 60): minutes after midnight
-        if 0 <= v < 24 * 60:
+        if 0 <= v < 24:  # no H:MM gives less than 60: a bare hour, `time: 20`
+            return v * 60
+        if 60 <= v < 24 * 60:
             return v
     else:
         s = str(v).strip().lower()

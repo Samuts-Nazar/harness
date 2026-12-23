@@ -188,3 +188,14 @@ def test_a_made_up_player_name_is_not_one_the_package_gives_somebody(tmp_path):
                         + "".join(f"    - {{name: {n}, role: ткач}}\n" for n in names))
     for seed in range(12):
         assert newgame._player_name(pkg, f"game-{seed}") not in names
+
+
+@pytest.mark.parametrize("written, minute", [("20", 1200), ("0", 0), ("7", 420), ("20:00", 1200),
+                                             ("0:20", 20), ("\"20:30\"", 1230)])
+def test_an_hour_written_as_a_plain_number_is_an_hour(written, minute):
+    assert newgame.parse(MINIMAL + f"start: {{time: {written}}}\n").data["start"]["time"] == minute
+
+
+def test_a_plain_number_that_is_no_hour_is_refused():
+    with pytest.raises(newgame.PackageError):
+        newgame.parse(MINIMAL + "start: {time: 45}\n")
