@@ -861,6 +861,8 @@ class Game:
                 en["cut"] = True
         line_ids = [en["event"] for en in npc_entries if "event" in en]
         cut_ids = [en["event"] for en in npc_entries if en.get("cut") and "event" in en]
+        # a narration the output check refused was taken back before it was shown
+        narr_ids[:] = [i for i in narr_ids if eng.log.is_active(i)]
         for en, nid in zip([en for en in entries if en["kind"] == "narr"], narr_ids):
             en["event"] = nid  # lets the player say what is wrong with the narration
         if self.skip_narration:  # remember how much of a cut narration the player saw
