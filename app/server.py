@@ -22,6 +22,26 @@ STATIC = Path(__file__).parent / "static"
 KEEPALIVE = 15.0
 
 
+BAD_REQUEST = {"error": "Недійсний запит."}
+
+
+async def json_object(request: Request) -> dict | None:  # type: ignore[type-arg]
+    """The request's JSON object, or None when the body is anything else."""
+    try:
+        body = await request.json()
+    except (ValueError, RecursionError):
+        return None
+    return body if isinstance(body, dict) else None
+
+
+def cursor(value: str | None) -> int:
+    """An event cursor sent by a client; 0 (everything kept) when it is not a number."""
+    try:
+        return int(value or 0)
+    except ValueError:
+        return 0
+
+
 def create_app(game: Game) -> Starlette:
     async def index(_: Request) -> FileResponse:
         return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-cache"})
@@ -32,10 +52,12 @@ def create_app(game: Game) -> Starlette:
         return JSONResponse(await run_in_threadpool(game.state))
 
     async def turn(request: Request) -> JSONResponse:
-        body = await request.json()
+        body = await json_object(request)
+        if body is None or not isinstance(body.get("text"), str):
+            return JSONResponse(BAD_REQUEST, status_code=400)
         try:
             # typing during a turn cuts in: this waits for the running turn to stop, then starts
-            await run_in_threadpool(game.start_turn, str(body.get("text", "")))
+            await run_in_threadpool(game.start_turn, body["text"])
         except Busy:
             return JSONResponse({"error": "Хід ще триває."}, status_code=409)
         except Ended:
@@ -52,7 +74,9 @@ def create_app(game: Game) -> Starlette:
         return JSONResponse({"skipped": game.skip()})
 
     async def presence(request: Request) -> JSONResponse:
-        body = await request.json()
+        body = await json_object(request)
+        if body is None:
+            return JSONResponse(BAD_REQUEST, status_code=400)
         game.set_visible(bool(body.get("visible", True)))
         return JSONResponse({"ok": True})
 
@@ -71,7 +95,7 @@ def create_app(game: Game) -> Starlette:
             return "x" * (PACKAGE_BYTES)  # parse() refuses it as too big, with a readable issue
         try:
             body = json.loads(raw)
-        except ValueError:
+        except (ValueError, RecursionError):
             return ""
         return str(body.get("text", "")) if isinstance(body, dict) else ""
 
@@ -122,13 +146,13 @@ def create_app(game: Game) -> Starlette:
         return JSONResponse(game.debug)
 
     async def challenge(request: Request) -> JSONResponse:
-        body = await request.json()
+        body = await json_object(request) or {}
         try:
             event = int(body["event"])
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, OverflowError):
             return JSONResponse({"error": "Не вказано репліку."}, status_code=400)
         try:
-            out = await run_in_threadpool(game.challenge, event, str(body.get("explanation", "")))
+            out = await run_in_threadpool(game.challenge, event, str(body.get("explanation") or ""))
         except Busy:
             return JSONResponse({"error": "Хід триває."}, status_code=409)
         except (ValueError, KeyError):
@@ -140,8 +164,8 @@ def create_app(game: Game) -> Starlette:
     async def edit(request: Request, name: str) -> JSONResponse:
         """model_error / cut: the player's corrections of the last output."""
         try:
-            body = await request.json()
-            if not isinstance(body, dict):
+            body = await json_object(request)
+            if body is None:
                 raise ValueError
             ev = body.get("event")
             event = None if ev is None else int(ev)
@@ -150,9 +174,9 @@ def create_app(game: Game) -> Starlette:
                     raise ValueError
                 args: tuple = (event, int(body["after_words"]))
             else:
-                args = (event, str(body.get("explanation", "")))
-        except (ValueError, KeyError, TypeError):
-            return JSONResponse({"error": "Недійсний запит."}, status_code=400)
+                args = (event, str(body.get("explanation") or ""))
+        except (ValueError, KeyError, TypeError, OverflowError):
+            return JSONResponse(BAD_REQUEST, status_code=400)
         try:
             out = await run_in_threadpool(getattr(game, name), *args)
         except Busy:
@@ -175,16 +199,16 @@ def create_app(game: Game) -> Starlette:
 
     async def rate(request: Request) -> JSONResponse:
         try:
-            body = await request.json()
-            if not isinstance(body, dict) or isinstance(body.get("event"), bool):
+            body = await json_object(request)
+            if body is None or isinstance(body.get("event"), bool):
                 raise ValueError
             event = int(body["event"])
             note = body.get("note") or ""
             if not isinstance(note, str):
                 raise ValueError
             args = (event, str(body.get("kind", "")), str(body.get("rating", "")), note)
-        except (ValueError, KeyError, TypeError):
-            return JSONResponse({"error": "Недійсний запит."}, status_code=400)
+        except (ValueError, KeyError, TypeError, OverflowError):
+            return JSONResponse(BAD_REQUEST, status_code=400)
         try:
             await run_in_threadpool(game.rate, *args)
         except KeyError:
@@ -214,12 +238,9 @@ def create_app(game: Game) -> Starlette:
         return JSONResponse(await run_in_threadpool(game.people))
 
     async def ink(request: Request) -> JSONResponse:
-        try:
-            body = await request.json()
-            if not isinstance(body, dict):
-                raise ValueError
-        except ValueError:
-            return JSONResponse({"error": "Недійсний запит."}, status_code=400)
+        body = await json_object(request)
+        if body is None:
+            return JSONResponse(BAD_REQUEST, status_code=400)
         try:
             await run_in_threadpool(game.set_ink, str(body.get("tok", "")), body.get("ink"))
         except KeyError:
@@ -238,7 +259,7 @@ def create_app(game: Game) -> Starlette:
             return JSONResponse({"error": explain(e)}, status_code=502)
 
     async def events(request: Request) -> StreamingResponse:
-        after = int(request.headers.get("last-event-id") or request.query_params.get("after") or 0)
+        after = cursor(request.headers.get("last-event-id") or request.query_params.get("after"))
         until_idle = request.query_params.get("until_idle") == "1"  # curl/tests: end when quiet
 
         async def gen():  # type: ignore[no-untyped-def]
