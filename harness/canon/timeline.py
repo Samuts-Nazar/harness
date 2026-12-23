@@ -126,6 +126,11 @@ def scene_text(paras: Sequence[Para], s: Scene) -> str:
     return "\n".join(p.text for p in paras if s.from_line <= p.line <= s.to_line)
 
 
+def _day(x: Any) -> bool:
+    """A story day a reader may name: day 1 or later, not a number that overflows the store."""
+    return isinstance(x, int) and 1 <= x <= 100_000
+
+
 def parse_scenes(obj: dict[str, Any]) -> list[Scene]:
     out = []
     for s in obj.get("scenes") or []:
@@ -133,8 +138,8 @@ def parse_scenes(obj: dict[str, Any]) -> list[Scene]:
             continue
         lo = s.get("day_lo", s.get("day"))
         hi = s.get("day_hi", lo)
-        lo = lo if isinstance(lo, int) and lo >= 1 else None
-        hi = hi if isinstance(hi, int) and hi >= 1 else lo
+        lo = lo if _day(lo) else None
+        hi = hi if _day(hi) else lo
         if lo is not None and hi is not None and hi < lo:
             lo, hi = hi, lo
         part = s.get("part") if s.get("part") in PARTS else "unknown"
@@ -331,10 +336,10 @@ def arbitrate(provider: Provider, model: str, base: list[Scene], other: list[Sce
                             settled=settled or "none", items=item, parts=" | ".join(PARTS),
                             facts="\n".join(facts) or "none") + extra}]
                 obj, _ = extract.ask_json(provider, model, msgs)
-                rs = [r for r in obj.get("scenes") or [] if isinstance(r, dict) and isinstance(r.get("day_lo"), int)]
+                rs = [r for r in obj.get("scenes") or [] if isinstance(r, dict) and _day(r.get("day_lo"))]
                 cache[key] = rs[0] if rs else {}
             r = cache[key]
-            if isinstance(r.get("day_lo"), int):
+            if _day(r.get("day_lo")):
                 decided[i] = r
                 apply_arbitration(base, {i: r})
             if not check(base[: i + 1], paras).get(i):
@@ -346,7 +351,7 @@ def apply_arbitration(base: list[Scene], decided: dict[int, dict[str, Any]]) -> 
     for i, r in decided.items():
         s = base[i]
         lo = r["day_lo"]
-        hi = r["day_hi"] if isinstance(r.get("day_hi"), int) and r["day_hi"] >= lo else lo
+        hi = r["day_hi"] if _day(r.get("day_hi")) and r["day_hi"] >= lo else lo
         s.day_lo, s.day_hi = lo, hi
         if r.get("part") in PARTS:
             s.part = r["part"]
