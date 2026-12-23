@@ -3,7 +3,8 @@ import json
 
 import pytest
 
-from conftest import make_engine
+from conftest import diff, make_engine
+from harness.judge import FakeJudge
 from harness.models import PLAYER
 from harness.state import StateChange
 
@@ -246,3 +247,16 @@ def test_a_far_canon_event_with_no_people_is_not_the_narrators_scenery():
     prompt = text_of(eng.ctx.narrator(eng.scene, "I wait."))
     assert "shutter bangs" in prompt
     assert "palace roof" not in prompt
+
+
+# -- a corrected line and what its speaker had just noticed ----------------------------------------
+def test_a_replaced_line_still_answers_what_the_speaker_noticed():
+    eng, prov = make_engine({"npc": ["Що за меч?", "Прибери меч.", "Гм."],
+                             "narrator": ["N."], "extractor": [diff()] * 4},
+                            judge=FakeJudge({"salience": True, "knowledge_channel": "none"}))
+    eng.apply_state_change(StateChange(PLAYER, "equipment", "add", "drawn sword"))
+    res = eng.turn("Привіт.", speakers=["bard"])
+    eng.challenge_line(res.utterances[0].id, "не міг знати")
+    prompts = [text_of(m) for _, m in prov.calls if "Dandelion" in m[0]["content"]]
+    assert "just noticed" in prompts[-1] and "drawn sword" in prompts[-1]
+    assert eng.notices.pending("bard") == []  # surfaced by the line that stands

@@ -54,7 +54,7 @@ from .models import (
     WITNESSED,
     CharacterProfile,
     Event,
-    Scene,
+    Scene, NOTICE_SHOWN,
 )
 from .narrator import (
     NarrationError, NarratorOutput, clean_npc_line, has_dash_speech, has_quotes, has_speaker_line,
@@ -1715,13 +1715,12 @@ class Engine:
                     result.exchange.append(("silence", nxt, ""))
                     lines.append(f"[{name} says nothing]")
                     continue
-                for notice, _ in prep.mem.noticed:
-                    turn_events.append(self.notices.mark_shown(notice, sc))
                 act = self._fix_names(beat_as_action(text, name, [self.names.label(nxt)]),
                                       "npc_beat")
                 ev = self._event(ACTION_EVENT, [nxt], {"text": act, "by": nxt, "gesture": True},
                                  notability=0.3)
                 turn_events.append(ev)
+                turn_events += self._mark_noticed(prep, ev)
                 self._record_leak(prep.view, ev)
                 gestures += 1
                 sources[f"gesture{gestures}"] = ev
@@ -1791,12 +1790,11 @@ class Engine:
         if not text.strip():
             self._note("empty_line", npc=npc)
             return StreamResult((), (), False)
-        for notice, _ in prep.mem.noticed:  # surfaced now, so not again next turn
-            turn_events.append(self.notices.mark_shown(notice, sc))
         cb = (lambda w, n=npc: on_word(n, w)) if on_word else None
         sr = run_stream(iter([text]), handle, cb, self.pace)
         ev = self._write_line(npc, sr.spoken_text, turn_events,
                               lambda e: self._record_leak(prep.view, e), interrupted=sr.interrupted)
+        turn_events += self._mark_noticed(prep, ev)  # surfaced now, so not again next turn
         result.utterances.append(ev)
         if prep.view.examples and copy_overlap(sr.spoken_text, prep.view.examples):
             self._note("portrait_copy", npc=npc, line=sr.spoken_text[:300])
@@ -1807,6 +1805,11 @@ class Engine:
             turn_events += self._record_interruption(ev, sr)
             result.interrupted = True
         return sr
+
+    def _mark_noticed(self, prep: "_NpcPrep | None", ev: Event) -> list[Event]:
+        """What the speaker had just noticed is surfaced by the line or gesture `ev`."""
+        return [self.notices.mark_shown(n, self.scene, ev.id)
+                for n, _ in (prep.mem.noticed if prep is not None else ())]
 
     @property
     def session_lines(self) -> list[str]:
@@ -2483,11 +2486,15 @@ class Engine:
         sr = StreamResult(tuple(words[:after_words]), tuple(words[after_words:]), True)
 
         leaks = self._leaks_of(last.id)
+        shown = [e for e in self.log.active([NOTICE_SHOWN]) if e.cause_id == last.id]
         self.log.rollback(last.id, f"retroactive interrupt of {npc}")
         reverted = self._revert_relations(last.id)  # judged again on the kept part
         try:
             kept = self._write_line(npc, sr.spoken_text, [], lambda e: self._carry_leaks(leaks, e),
                                     interrupted=True, replaces=last.id)
+            for e in shown:  # the part that was said had already answered it
+                self.notices.mark_shown(self.log.get(e.payload["notice_event"]), self.scene,
+                                        kept.id)
             self._record_interruption(kept, sr)
             self._extract_correction(npc, sr.spoken_text, kept, "kept_line_not_extracted")
             self.refresh_memory()
@@ -2785,6 +2792,7 @@ class Engine:
         new = self._write_line(
             npc, text, [], lambda e: self._record_leak(prep.view if prep is not None else None, e),
             replaces=old.id, regenerated=True)
+        self._mark_noticed(prep, new)
         self._extract_correction(npc, text, new, "regenerated_line_not_extracted")
         self.refresh_memory()
         res.regenerated, res.text, res.new_event = True, text, new.id
@@ -2820,6 +2828,7 @@ class Engine:
         new = self._event(ACTION_EVENT, [npc], {"text": act, "by": npc, "gesture": True,
                                                 "replaces": old.id, "regenerated": True},
                           notability=0.3)
+        self._mark_noticed(prep, new)
         self._record_leak(prep.view if prep is not None else None, new)
         self.refresh_memory()
         res.regenerated, res.text, res.new_event = True, act, new.id

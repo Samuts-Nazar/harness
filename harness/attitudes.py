@@ -80,11 +80,13 @@ class Notices:
             and self.facts.get(e.payload["fact_id"]) is not None
         ]
 
-    def mark_shown(self, notice: Event, scene: Scene) -> Event:
+    def mark_shown(self, notice: Event, scene: Scene, cause_id: int) -> Event:
+        """`cause_id`: the line or gesture that surfaced it (rolled back with it)."""
         return self.log.append(
             NOTICE_SHOWN,
             game_time=scene.time,
             location=scene.location,
             witnesses=[],
             payload={"notice_event": notice.id},
+            cause_id=cause_id,
         )
