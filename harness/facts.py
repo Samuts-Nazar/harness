@@ -87,6 +87,31 @@ class FactStore:
                 " (fact_id, character, how, learned_at, source, event_id) VALUES (?,?,?,?,?,?)",
                 (fact_id, character, how, learned_at, source, event_id))
 
+    def copy_source(self, old_event: int, new_event: int) -> dict[int, int]:
+        """For an event written again (a failed correction put back): copy the facts it was the
+        source of, with their knowers, and what it taught about other facts. Old id -> new id."""
+        out: dict[int, int] = {}
+        with self.conn:
+            for r in self.conn.execute("SELECT * FROM facts WHERE source_event_id=? ORDER BY id",
+                                       (old_event,)).fetchall():
+                cur = self.conn.execute(
+                    "INSERT INTO facts (store, content, source_event_id, game_time, location,"
+                    " notability) VALUES (?,?,?,?,?,?)",
+                    (r["store"], r["content"], new_event, r["game_time"], r["location"],
+                     r["notability"]))
+                out[r["id"]] = int(cur.lastrowid)  # type: ignore[arg-type]
+            for k in self.conn.execute("SELECT * FROM fact_knowers WHERE event_id=?",
+                                       (old_event,)).fetchall():
+                fid = out.get(k["fact_id"], k["fact_id"])
+                if fid == k["fact_id"]:  # the row is keyed by (fact, who): the dead one goes
+                    self.conn.execute("DELETE FROM fact_knowers WHERE fact_id=? AND character=?",
+                                      (fid, k["character"]))
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO fact_knowers"
+                    " (fact_id, character, how, learned_at, source, event_id) VALUES (?,?,?,?,?,?)",
+                    (fid, k["character"], k["how"], k["learned_at"], k["source"], new_event))
+        return out
+
     def by_source_event(self, event_id: int) -> list[Fact]:
         rows = self.conn.execute(
             f"SELECT f.* FROM facts f WHERE f.source_event_id = ? AND {self._ACTIVE} ORDER BY f.id",

@@ -558,6 +558,30 @@ class Engine:
             notability=0.4,
         )
 
+    def _restore(self, ids: Sequence[int], head: int) -> Event:
+        """A correction that failed puts back what it rolled back (`ids`). The log is append-only,
+        so every event is written again, with its facts and who knows them, and the references
+        among them point at the copies. Returns the copy of `head`, marked `restored`."""
+        new: dict[int, int] = {}
+        facts: dict[int, int] = {}
+        for i in sorted(ids):
+            e = self.log.get(i)
+            payload = dict(e.payload)
+            for key, table in (("fact_id", facts), ("notice_event", new), ("intent_event", new),
+                               ("utterance_event", new)):
+                if payload.get(key) in table:
+                    payload[key] = table[payload[key]]
+            if i == head:
+                payload.pop("regenerated", None)
+                payload.update(replaces=i, restored=True)
+            ev = self.log.append(
+                e.type, game_time=e.game_time, location=e.location, participants=e.participants,
+                witnesses=e.witnesses, payload=payload, notability=e.notability,
+                cause_id=new.get(e.cause_id, e.cause_id))  # type: ignore[arg-type]
+            new[i] = ev.id
+            facts.update(self.facts.copy_source(i, ev.id))
+        return self.log.get(new[head])
+
     def refresh_memory(self) -> None:
         """Rewrite the per-character memory files from the log."""
         if self.memory is not None:
@@ -2589,7 +2613,7 @@ class Engine:
         narrator's context. The player's input stays. Failing puts the old text back."""
         model_text, outcome = self._turn_input_before(old)
         cause = self.log.get(old.cause_id) if old.cause_id is not None else None
-        self.log.rollback(old.id, "model error: narration")
+        done = self.log.rollback(old.id, "model error: narration")
         try:
             if cause is not None and cause.type == OUTCOME:  # an NPC act's resolution paragraph
                 text = self._resolution_paragraph(self._outcome_of(cause))
@@ -2598,12 +2622,11 @@ class Engine:
             else:
                 text = self._narrate(model_text, outcome=outcome).description
         except Exception:
-            self._event(NARRATION, [], {"text": old.payload["text"], "replaces": old.id,
-                                        "restored": True}, witnesses=[], notability=0.4)
+            self._restore(done, old.id)
             self.refresh_memory()
             raise
         new = self._event(NARRATION, [], {"text": text, "replaces": old.id, "regenerated": True},
-                          witnesses=[], notability=0.4)
+                          witnesses=[], notability=0.4, cause_id=old.cause_id)
         self._extract_correction("narration", text, new, "regenerated_narration_not_extracted")
         self.refresh_memory()
         res.regenerated, res.text, res.new_event = True, text, new.id
@@ -2691,21 +2714,20 @@ class Engine:
         generating fails the old text is put back (the log is append-only, so as a new event).
         Either way the relationship the line was judged on is judged again with what stands."""
         leaks = self._leaks_of(old.id)
-        self.log.rollback(old.id, "model error: no channel")
+        done = self.log.rollback(old.id, "model error: no channel")
         reverted = self._revert_relations(old.id)
         try:
-            self._regenerate_line(old, res, explanation, leaks)
+            self._regenerate_line(old, res, explanation, leaks, done)
         finally:
             self._rejudge(reverted)
 
     def _regenerate_line(self, old: Event, res: "Challenge", explanation: str,
-                         leaks: Sequence[Event]) -> None:
+                         leaks: Sequence[Event], done: Sequence[int]) -> None:
         npc = old.payload["speaker"]
         try:
             text = self._regenerate_text(npc, old, explanation)
         except Exception:
-            back = self._utterance(npc, old.payload["text"], replaces=old.id, restored=True)
-            self._carry_leaks(leaks, back)
+            self._restore(done, old.id)
             self.refresh_memory()
             raise
         if text is None:  # the point cannot be removed from this line: the NPC says nothing
@@ -2725,16 +2747,15 @@ class Engine:
         step (same context, gesture shape and name fixing), with the correction in the NPC's
         context. Failing (or no action coming back) puts the old gesture back. Either way the
         relationship it was judged on is judged again."""
-        leaks = self._leaks_of(old.id)
-        self.log.rollback(old.id, "model error: gesture")
+        done = self.log.rollback(old.id, "model error: gesture")
         reverted = self._revert_relations(old.id)
         try:
-            self._regenerate_gesture_act(old, res, leaks)
+            self._regenerate_gesture_act(old, res, done)
         finally:
             self._rejudge(reverted)
 
     def _regenerate_gesture_act(self, old: Event, res: "Challenge",
-                                leaks: Sequence[Event]) -> None:
+                                done: Sequence[int]) -> None:
         npc = old.payload["by"]
         prep: _NpcPrep | None = None
         try:
@@ -2746,10 +2767,7 @@ class Engine:
             act = self._fix_names(beat_as_action(text, self.names.real(npc),
                                                  [self.names.label(npc)]), "npc_beat")
         except Exception:
-            back = self._event(ACTION_EVENT, [npc], {"text": old.payload["text"], "by": npc,
-                                                     "gesture": True, "replaces": old.id,
-                                                     "restored": True}, notability=0.3)
-            self._carry_leaks(leaks, back)
+            self._restore(done, old.id)
             self.refresh_memory()
             raise
         new = self._event(ACTION_EVENT, [npc], {"text": act, "by": npc, "gesture": True,

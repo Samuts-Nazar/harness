@@ -177,3 +177,44 @@ def test_a_correction_stands_when_the_extractor_is_unreachable(correct):
     new = (eng.interrupt_retroactive(2).id if correct == "cut"
            else eng.model_error(old.id, "wrong").new_event)
     assert new == eng.log.last_npc_utterance().id != old.id
+
+
+# -- a failed correction leaves the story as it was ---------------------------------------------
+def _state_of(eng):
+    t = 10**6
+    return ({c: sorted(f.content for f in eng.facts.visible_to(c, t))
+             for c in (PLAYER, "innkeeper", "bard")},
+            eng.live.snapshot(), [e.payload["text"] for e in eng.intents.pending("innkeeper")],
+            sorted(e.type for e in eng.log.active()), sorted(f.content for f in eng.facts.all_campaign(t)))
+
+
+@pytest.mark.parametrize("correct", ["model_error", "challenge"])
+def test_a_failed_regeneration_keeps_what_the_old_line_taught(correct):
+    d = diff(fact("The well is poisoned", "innkeeper"),
+             changes=(change("innkeeper", "equipment", "add", "a knife", "innkeeper"),))
+    eng, _ = make_engine(_script(lines=(LINE, ProviderError("down")), extractor=[d]),
+                         judge=FakeJudge({"knowledge_channel": "none"}))
+    eng.facts.add_canon("The inn is old.", knowers=[("innkeeper", "told")])
+    res = cut_after(eng, 4)
+    before = _state_of(eng)
+    old = res.utterances[0]
+    with pytest.raises(ProviderError):
+        (eng.model_error if correct == "model_error" else eng.challenge_line)(old.id, "no")
+    after = _state_of(eng)
+    after[3].remove("correction")  # the player's note is kept
+    assert after == before
+    back = eng.log.last_npc_utterance()
+    assert back.payload["restored"] and back.payload["replaces"] == old.id
+    assert back.payload["interrupted"]
+
+
+def test_a_failed_narration_rewrite_keeps_what_the_old_narration_recorded():
+    eng, _ = make_engine({"narrator": ["N.", ProviderError("down")],
+                          "extractor": [diff(fact("A rat ran by", "narration"))]})
+    eng.turn("hello", speakers=[])
+    before = _state_of(eng)
+    with pytest.raises(ProviderError):
+        eng.model_error(eng.last_world_output().id, "no rat")
+    after = _state_of(eng)
+    after[3].remove("correction")
+    assert after == before
