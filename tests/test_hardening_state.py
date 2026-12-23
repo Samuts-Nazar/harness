@@ -128,3 +128,43 @@ def test_an_old_line_still_has_what_was_heard_before_it():
     heard = [i.text for i in knowledge.items_for(eng, "innkeeper", before=line.id)
              if i.kind == knowledge.SEEN]
     assert any("The bridge is down." in t for t in heard)
+
+
+# -- names are masked in every form ----------------------------------------------------------------
+from harness.eventlog import EventLog  # noqa: E402
+from harness.db import connect  # noqa: E402
+from harness.models import CharacterProfile  # noqa: E402
+from harness.names import Names  # noqa: E402
+
+
+def names_of(name):
+    return Names(EventLog(connect()), {"x": CharacterProfile("x", name, appearance="незнайомка")})
+
+
+@pytest.mark.parametrize("written", ["Мар'яна", "Мар’яна", "Марʼяна", "МАР’ЯНИ", "Мар‘яну"])
+def test_every_apostrophe_masks_the_name(written):
+    for name in ("Мар'яна", "Мар’яна"):
+        n = names_of(name)
+        assert n.mask("player", f"Тут була {written}.") == "Тут була незнайомка."
+
+
+@pytest.mark.parametrize("name,form", [
+    ("Вернон Роше", "Вернона Роше"),
+    ("Філіппа Ейльгарт", "Філіппи Ейльгарт"),
+    ("Сержант Ґрім", "Сержанта Ґріма"),
+    ("Василь", "Василя"), ("Василь", "Василеві"), ("Василь", "Василю"), ("Василь", "Василь"),
+    ("Андрій", "Андрія"), ("Андрій", "Андрієві"), ("Андрій", "Андрій"),
+    ("Марко", "Марка"), ("Марко", "Маркові"), ("Марко", "Марко"),
+    ("Зоська", "Зосьці"), ("Ольга", "Ользі"), ("Далька", "Дальці"),
+    ("Марія", "Марією"),
+])
+def test_a_declined_name_is_masked(name, form):
+    n = names_of(name)
+    assert n.mask("player", f"Я бачив {form}!") == "Я бачив незнайомка!"
+    assert n.unknown_mentioned("player", form) == ["x"]
+
+
+@pytest.mark.parametrize("name,word", [("Марко", "Марки"[:4] + "ет"), ("Василь", "Василиск"),
+                                       ("Вернон Роше", "Вернон"), ("Адда", "Аддити")])
+def test_a_longer_word_is_not_a_name(name, word):
+    assert names_of(name).mask("player", word) == word

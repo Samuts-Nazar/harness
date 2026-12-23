@@ -43,6 +43,10 @@ def name_player(text: str, name: str) -> str:
 _END = "(?:" + "|".join((*ENDINGS, "о")) + ")"  # "о": the vocative of names in -а (Ельзо!)
 
 
+_SOFT_END = "(?:" + "|".join((*ENDINGS, "о", "ь", "й", "еві")) + ")"
+_APOSTROPHE = re.compile("['’ʼ‘`]")
+
+
 # near-spellings of a name a model writes: a soft sign or an apostrophe lost or added («Зоска» for
 # «Зоська»), or г for ґ
 _SOFT = str.maketrans("", "", "ь'’ʼ")
@@ -93,15 +97,21 @@ class Names:
         name = self.real(cid)
         pat = self._patterns.get((cid, name))
         if pat is None:
-            words = name.split()
-            stem = _stem(words[-1], self.glossary) if words else name
-            last = re.escape(stem) + _END
-            if words and words[-1].lower().endswith(("ка", "га", "ха")) and len(stem) > 2:
-                last = f"(?:{last}|{re.escape(stem[:-1] + _DATIVE[stem[-1].lower()])}і)"
-            parts = [*(re.escape(w) for w in words[:-1]), last]
+            parts = [self._word(w) for w in name.split()] or [re.escape(name)]
             pat = re.compile(r"(?<!\w)" + r"\s+".join(parts) + r"(?!\w)", re.IGNORECASE)
             self._patterns[(cid, name)] = pat
         return pat
+
+    def _word(self, word: str) -> str:
+        """One word of a name in any case, with any apostrophe."""
+        stem, end = _stem(word, self.glossary), _END
+        if stem == word and len(word) > 3 and word[-1].lower() in "ьйо":
+            # Василь -> Василя, Андрій -> Андрія, Марко -> Марка
+            stem, end = word[:-1], _SOFT_END
+        out = re.escape(stem) + end
+        if word.lower().endswith(("ка", "га", "ха")) and len(stem) > 2:
+            out = f"(?:{out}|{re.escape(stem[:-1] + _DATIVE[stem[-1].lower()])}і)"
+        return _APOSTROPHE.sub(lambda _m: _APOSTROPHE.pattern, out)
 
     def mentions(self, text: str, among: Iterable[str] | None = None) -> list[str]:
         """Ids of the hidden characters whose name occurs in `text`, in order of first mention."""
