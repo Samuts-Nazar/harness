@@ -82,7 +82,8 @@ from .settings import (
 from .shape import (SPEECH_SHAPES, Shape, beat_wanted, fit_to_shape, sample_shape, shape_prior,
                     shape_weights, word_bounds)
 from . import items
-from .state import Element, LiveState, StateChange, check_change, payload as change_payload
+from .state import (Element, LiveState, StateChange, check_change, payload as change_payload,
+                    take)
 from .streaming import InterruptHandle, StreamResult, run_stream
 from .style import (Style, beat_as_action, cut_foreign, foreign_runs, foreign_voice,
                     manner_messages, parse_manner, split_npc_output, tidy_speaker)
@@ -1170,7 +1171,8 @@ class Engine:
     # -- extraction -----------------------------------------------------
     def _extract(self, segments: list[tuple[str, str]], outcomes: Sequence[Outcome] = (), *,
                  messages: list[dict[str, str]] | None = None,
-                 first_raw: str | None = None) -> Diff:
+                 first_raw: str | None = None,
+                 removed: "dict[str, list[Element]] | None" = None) -> Diff:
         if messages is None:
             messages = self.ctx.extractor(self.scene, segments,
                                           [o.for_narrator() for o in outcomes])
@@ -1186,7 +1188,8 @@ class Engine:
                     self._name_the_player(self._ids_for_names(self._fix_tree(parse_diff(raw)))),
                                      present=sc.present, sources=sources,
                                      state=self.live.snapshot(), characters=everyone,
-                                     texts=dict(segments), fuzzy=self.ctx.item_ids)
+                                     texts=dict(segments), fuzzy=self.ctx.item_ids,
+                                     removed=removed)
                 for d in diff.dropped:
                     self._note("state_change_dropped", **d)
                 return diff
@@ -1234,6 +1237,21 @@ class Engine:
             self._attitude_apply(job, got)
         return ids
 
+    def _removed_this_turn(self) -> dict[str, list[Element]]:
+        """What the standing part of the last turn removed: name -> the item and what was in it.
+        The player gave a bag away and the line that took it is written again: it is that bag."""
+        mine = [e.id for e in self.log.active([UTTERANCE, ACTION_EVENT])
+                if PLAYER in (e.payload.get("speaker"), e.payload.get("actor"))
+                and e.payload.get("part", 1) == 1]
+        out: dict[str, list[Element]] = {}
+        for e in self.log.active([STATE_CHANGE]) if mine else ():
+            p = e.payload
+            if e.id > mine[-1] and p["op"] == "remove":
+                had, key = self.live.snapshot(e.id).get(p["character"], {}), (p["category"], p["item"])
+                if isinstance(el := had.get(key), Element) and el.id:
+                    out[items._norm(el.item)] = [el, *take(had, key)]
+        return out
+
     def _extract_correction(self, key: str, text: str, ev: Event, note: str,
                             acts: Sequence[Event] = ()) -> None:
         """Records from a corrected output. The correction is already in the log, so a failure
@@ -1242,7 +1260,8 @@ class Engine:
         sources = {key: ev, **{f"action{i}": a for i, a in enumerate(acts, 1)}}
         try:
             self._commit(self._extract([(key, text), *((k, a.payload["text"]) for k, a in
-                                                       sources.items() if k != key)]), sources)
+                                                       sources.items() if k != key)],
+                                       removed=self._removed_this_turn()), sources)
         except Exception as e:  # noqa: BLE001
             self._note(note, event=ev.id, error=repr(e)[:200])
 

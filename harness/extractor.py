@@ -77,6 +77,7 @@ def validate_diff(
     characters: Collection[str] | None = None,
     texts: dict[str, str] | None = None,
     fuzzy: bool = False,
+    removed: dict[str, list[Element]] | None = None,
 ) -> Diff:
     """Accept only `new_facts` and `state_changes`.
 
@@ -85,7 +86,7 @@ def validate_diff(
     checked one by one against the state as it would be after the previous ones, so a diff
     cannot remove what is not there. A change that is invalid in itself or against the state is
     dropped one by one (`Diff.dropped`); it does not reject the diff. `characters` (default: `present`) are who a change may
-    be about.
+    be about. `removed`: items another diff of the same turn removed, as `gone` below.
     """
     if not isinstance(data, dict):
         raise DiffValidationError("diff must be a JSON object")
@@ -126,7 +127,7 @@ def validate_diff(
     sim = copy.deepcopy(state or {})
     out_changes: list[StateChange] = []
     dropped: list[dict[str, Any]] = []
-    gone: dict[str, list[Element]] = {}  # item text -> an item this diff removed, and its contents
+    gone = dict(removed or {})  # item text -> an item this diff removed, and its contents
     for i, c in enumerate(_removal_first(changes)):
         where = f"state_changes[{i}]"
         try:

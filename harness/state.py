@@ -158,11 +158,14 @@ class LiveState:
     def __init__(self, log: EventLog) -> None:
         self.log = log
 
-    def snapshot(self) -> State:
-        """Current state of everyone: replay of active STATE_CHANGE events in order."""
+    def snapshot(self, before: int | None = None) -> State:
+        """Current state of everyone: replay of active STATE_CHANGE events in order. `before`:
+        as it was when the event of that id was written."""
         state: State = {}
         held: dict[str, tuple[str, tuple[str, str]]] = {}  # item id -> who got it last, its key
         for e in self.log.active([STATE_CHANGE]):
+            if before is not None and e.id >= before:
+                break
             p = e.payload
             moved: list[Element] = []
             if p["op"] == "add" and p.get("id"):

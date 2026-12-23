@@ -10,7 +10,7 @@ from harness.npcgen import NORTHERN
 from harness.policy import BudgetExceeded
 from harness.scene_cast import SceneCast
 from harness.state import StateChange
-from conftest import diff, narr
+from conftest import change, diff, make_engine, narr
 from test_hardening_unseen import PROFILES, Models, engine
 from test_hardening_world_failure import campaign, rules_for, snapshot
 
@@ -82,3 +82,24 @@ def test_an_ordinary_word_in_the_players_action_is_left_alone():
                  models=ModelConfig(), judge=FakeJudge(), narration="prose", record_language=None)
     ev = eng._event(ACTION, [PLAYER], {"text": "кладу марку на стіл", "actor": PLAYER})
     assert "кладу марку на стіл" in eng.ctx._seen(ev, "horst")
+
+
+# -- a bag given away in the player's words and taken in a line that is then cut -------------------
+@pytest.mark.parametrize("how", ["cut", "model error"])
+def test_a_full_bag_taken_in_a_line_written_again_is_still_full(how):
+    taken = change("innkeeper", "inventory", "add", "bag", "innkeeper")
+    eng, _ = make_engine({
+        "narrator": [narr("N.")], "npc": ["I take the bag from you now.", "Give me the bag."],
+        "extractor": [diff(changes=(change(PLAYER, "inventory", "remove", "bag", PLAYER), taken)),
+                      diff(changes=(taken,))]})
+    for item, where in (("bag", "worn"), ("letter", "in:item:bag")):
+        eng.apply_state_change(StateChange(PLAYER, "inventory", "add", item, True,
+                                           id=f"item:{item}", location=where))
+    line = eng.turn("Here is the bag.", speakers=["innkeeper"]).utterances[0]
+    if how == "cut":
+        eng.interrupt_retroactive(4)
+    else:
+        eng.model_error(line.id, "too long")
+    assert {
+        c: {e.item: e.location for e in v.values()} for c, v in eng.live.snapshot().items() if v
+    } == {"innkeeper": {"bag": None, "letter": "in:item:bag"}}
