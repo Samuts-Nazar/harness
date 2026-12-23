@@ -194,7 +194,8 @@ def beat_as_action(beat: str, name: str, aliases: Iterable[str] = ()) -> str:
     first = b.split(None, 1)
     if first and first[0].lower() in _PRON:
         b = name + (" " + first[1] if len(first) > 1 else "")
-    elif name and name[:4].lower() not in b.lower():
+    elif name and not re.search(rf"(?<!\w){re.escape(name[:4].lower())}"
+                                + (r"\w{0,2}(?!\w)" if len(name) < 4 else ""), b.lower()):
         b = f"{name} {b[0].lower() + b[1:]}"
     b = b[0].upper() + b[1:]
     return b if b[-1] in ".!?…" else b + "."
@@ -203,15 +204,26 @@ def beat_as_action(beat: str, name: str, aliases: Iterable[str] = ()) -> str:
 def foreign_voice(text: str, own: str, others: Iterable[str]) -> str | None:
     """Evidence that an NPC call wrote for somebody else: a `Name:` script line, or a beat that
     begins with another character's name (that person acts). Returns a short reason, or None."""
-    others = [o for o in others if o and o != own]
+    def far(word: str, name: str) -> int:
+        """How far a word is from (a case form of) the name's first word."""
+        n = name.lower().split()[0]
+        return len(word) + len(n) - 2 * len(os.path.commonprefix([word, n]))
+
+    others = [o for o in others if o and o.strip() and o != own]
     for o in others:
         if re.search(rf"^[ \t]*{re.escape(o)}[ \t]*:", text, re.IGNORECASE | re.MULTILINE):
             return f"script line for {o}"
     out = split_npc_output(text)
     for b in out.beats:
-        head = b.strip(" ,;:\"«»").lower()
+        beat = b.strip(" ,;:\"«»")
+        head = beat.lower()
+        first = (re.findall(r"[\w'’]+", head) or [""])[0]
         for o in others:
             stem = o.lower()[: max(4, len(o) - 2)]
+            if len(o) < 4 and beat[:1].islower():
+                continue  # «ярко спалахнув» is not Яр
+            if own.strip() and far(first, own) <= far(first, o):
+                continue  # the speaker's own name begins like the other one (Ярина, Яр)
             if head.startswith(stem):
                 return f"beat acts for {o}: {b[:40]}"
     return None
