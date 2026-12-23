@@ -2,11 +2,12 @@
 import pytest
 
 from harness.judge import FakeJudge
-from harness.models import ACTION as ACTION_EVENT, INTERRUPTION, PLAYER, SCENE_ENTRY, UTTERANCE
-from harness.pipeline import ExtractionRejected, InterruptionError
-from harness.providers import ProviderError
+from harness.models import ACTION as ACTION_EVENT, INTERRUPTION, PLAYER, SCENE_ENTRY, UTTERANCE, Scene
+from harness.pipeline import Engine, ExtractionRejected, InterruptionError
+from harness.player_input import split_input
+from harness.providers import FakeProvider, ProviderError
 from harness.streaming import InterruptHandle
-from conftest import change, diff, fact, make_engine
+from conftest import PROFILES, change, diff, fact, make_engine, narr
 
 LINE = "I saw the stranger near the well and he carried a black sword"
 
@@ -279,3 +280,16 @@ def test_a_challenge_after_the_next_turn_notes_the_error_without_rewinding():
     out = eng.challenge_line(line.id, "no")
     assert out.verdict == "no_channel" and not out.regenerated
     assert eng.log.is_active(line.id)
+
+
+# -- closing does not lose the turn's records --------------------------------------------------
+def test_close_applies_a_pending_slow_lane(tmp_path):
+    prov = FakeProvider(script={"narrator": [narr("N.")], "npc": ["Aye."],
+                                "extractor": [diff(fact("The well is dry", "innkeeper"))]})
+    eng = Engine.create_campaign("c", prov, PROFILES, Scene("Inn", (PLAYER, "innkeeper"), time=0),
+                                 root=tmp_path, narration="json", record_language=None)
+    eng.turn("hello", speakers=["innkeeper"], defer_slow=True)
+    eng.close()
+    again = Engine.open_campaign("c", FakeProvider(), root=tmp_path)
+    assert "The well is dry" in [f.content for f in again.facts.visible_to("innkeeper", 10**6)]
+    again.close()

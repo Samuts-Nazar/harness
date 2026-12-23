@@ -532,6 +532,7 @@ class Engine:
         return [self._take(f) for f in futs]
 
     def close(self) -> None:
+        self.settle()  # a pending slow lane would be lost with the process
         if self._pool is not None:
             self._pool.shutdown(wait=True, cancel_futures=True)
             self._pool = None
