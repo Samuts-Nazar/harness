@@ -761,7 +761,8 @@ class World:
 
     def tick(self, to: int, *, interruptible: bool = False) -> str | None:
         """Catch the world up to `to` in steps. The clock ends at `to`. Returns why it stopped
-        early (an authority's men arrived where the player is), else None."""
+        early (an authority's men arrived where the player is), else None. It never stops before
+        the clock already reached (a turn's minutes are spent): time does not go back."""
         eng = self.eng
         last = self._last_tick()
         if to <= last:
@@ -769,7 +770,8 @@ class World:
         span = to - last
         size = (SKIP_STEP_MINUTES if span > SKIP_SPAN
                 else LONG_STEP_MINUTES if span > LONG_SPAN else STEP_MINUTES)
-        t, stop = last, None
+        t, stop, reached = last, None, eng.scene.time
+        broke = False
         while t < to:
             end = min(t + size, to)
             eng.scene.time = end
@@ -785,9 +787,11 @@ class World:
             hit = self._arrivals(t, end)
             t = end
             if hit and interruptible:
-                stop = hit
-                break
-        eng.scene.time = t if stop else to
+                stop = stop or hit
+                if end >= reached:
+                    broke = True
+                    break
+        eng.scene.time = t if broke else to
         eng._save_scene()
         return stop
 

@@ -504,3 +504,16 @@ def test_spoken_words_are_news_only_when_loud_and_rumours_say_stranger():
     assert len(w.register_news([mk(0.85)])) == 1
     assert nw.about_the_stranger("The player raises a hand; the player's eyes flash") == (
         "The stranger raises a hand; the stranger's eyes flash")
+
+
+def test_a_catch_up_after_the_turn_never_takes_the_clock_back():
+    """A long turn (the minutes are spent, the log has events there) and men who arrived while
+    it ran: the world is caught up to the clock, not rewound to the arrival."""
+    rules = {"authority_reaction": R_PATROL, "authority_escalate": False}
+    eng, w, _ = build(rules)
+    miracle(eng, w, n=0.85)
+    eng.scene.time += 12 * 60
+    now = eng.scene.time
+    stop = w.tick(now, interruptible=True)
+    assert stop and "arrive" in stop
+    assert eng.scene.time == now and w._last_tick() == now
