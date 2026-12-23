@@ -461,7 +461,12 @@ class Game:
 
         self._claim(check_ended=False)
         try:
-            res = self.eng.challenge_line(event, explanation)
+            event = self._relink(event)
+            try:
+                res = self.eng.challenge_line(event, explanation)
+            except Exception:
+                self._relink()
+                raise
             out = asdict(res)
             self._apply_regen(res, event, "npc")
             self.debug = {**self.debug, "challenge": out,
@@ -469,6 +474,25 @@ class Game:
             return out
         finally:
             self.challenging = False
+
+    def _relink(self, event: int | None = None) -> int | None:
+        """A failed correction writes what it had removed again, as new events: point the
+        transcript at them. Returns `event` as it is called now (the page may hold the old
+        number). Call with `challenging` set."""
+        back = {e.payload["replaces"]: e.id
+                for e in self.eng.log.active([NARRATION, UTTERANCE, ACTION])
+                if e.payload.get("restored")}
+
+        def now(i: int | None) -> int | None:
+            while i in back:
+                i = back[i]
+            return i
+
+        with self.lock:
+            for en in self.transcript:
+                if en.get("event") in back:
+                    en["event"] = now(en["event"])
+        return now(event)
 
     def _apply_regen(self, res: Any, event: int, kind: str) -> None:
         """Show a regenerated (or withdrawn) output in the transcript and refresh what depends
@@ -538,6 +562,7 @@ class Game:
             raise ValueError("the explanation is required")
         self._begin_edit()
         try:
+            event = self._relink(event)
             last_player = max((i for i, en in enumerate(self.transcript)
                                if en["kind"] == "player"), default=-1)
             world = [en for en in self.transcript[last_player + 1:]
@@ -557,6 +582,9 @@ class Game:
                 res = self.eng.model_error(event, explanation)
             except ValueError as e:
                 raise Refused("Це вже не останнє, що сказав чи описав світ.") from e
+            except Exception:
+                self._relink()
+                raise
             out = asdict(res)
             if kind == "npc_act":  # the transcript shows the gesture as the player sees it
                 res.text = self.eng.ctx.mask(PLAYER, res.text).strip()
