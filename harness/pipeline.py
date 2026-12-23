@@ -341,7 +341,7 @@ class Engine:
             raise ValueError(f"dialogue must be 'living' or 'classic', not {dialogue!r}")
         self.dialogue, self.world_profile = dialogue, world_profile
         self.shape_prior = shape_prior(world_profile)  # "" without a profile
-        self.session_lines: list[str] = []  # the NPCs' delivered lines, for the dialogue report
+        self._said: list[tuple[int, str]] = []  # this session's NPC lines: (event, text)
         self._draws = 0  # code draws of shapes and beats (main thread), for a seeded rng
         self.conn = conn or connect()
         self._owns_conn = conn is None
@@ -582,6 +582,7 @@ class Engine:
                 witnesses=e.witnesses, payload=payload, notability=e.notability,
                 cause_id=new.get(e.cause_id, e.cause_id))  # type: ignore[arg-type]
             new[i] = ev.id
+            self._said += [(ev.id, text) for said, text in self._said if said == i]
             facts.update(self.facts.copy_source(i, ev.id))
         return self.log.get(new[head])
 
@@ -1749,6 +1750,7 @@ class Engine:
             extra = {"speech": parsed.speech, **extra}
         ev = self._utterance(npc, text, **extra)
         made.append(ev)
+        self._said.append((ev.id, text))
         leak(ev)
         # only what is said aloud teaches a name, never the NPC's own beats
         self._learn_from_speech(
@@ -1786,8 +1788,6 @@ class Engine:
             turn_events.append(self.notices.mark_shown(notice, sc))
         cb = (lambda w, n=npc: on_word(n, w)) if on_word else None
         sr = run_stream(iter([text]), handle, cb, self.pace)
-        if sr.spoken_text.strip():
-            self.session_lines.append(sr.spoken_text)
         ev = self._write_line(npc, sr.spoken_text, turn_events,
                               lambda e: self._record_leak(prep.view, e), interrupted=sr.interrupted)
         result.utterances.append(ev)
@@ -1800,6 +1800,12 @@ class Engine:
             turn_events += self._record_interruption(ev, sr)
             result.interrupted = True
         return sr
+
+    @property
+    def session_lines(self) -> list[str]:
+        """The NPCs' delivered lines of this session that are still part of the story (the
+        shape sampler and the dialogue report measure them)."""
+        return [t for i, t in self._said if self.log.is_active(i)]
 
     def dialogue_report(self) -> dict[str, Any] | None:
         """The session's NPC speech measured like the world profile (debug view): the rolling

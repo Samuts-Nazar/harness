@@ -298,3 +298,15 @@ def test_close_applies_a_pending_slow_lane(tmp_path):
 def test_a_split_action_with_a_closing_full_stop_is_not_speech():
     assert [p.kind for p in split_input("*I sit down*.")] == ["action"]
     assert [p.text for p in split_input("*I look at him* ?")] == ["I look at him", "?"]
+
+
+# -- the session's line statistics follow the log ---------------------------------------------
+def test_removed_lines_leave_the_session_lines():
+    eng, _ = make_engine(_script(lines=("One two three.", "Four.", "Five six."),
+                                 extractor=[diff(), diff(), "broken", "broken"]))
+    res = eng.turn("hello", speakers=["innkeeper"])
+    eng.model_error(res.utterances[0].id, "no")
+    assert eng.session_lines == ["Four."]
+    with pytest.raises(ExtractionRejected):
+        eng.turn("again", speakers=["innkeeper"])
+    assert eng.session_lines == ["Four."]
