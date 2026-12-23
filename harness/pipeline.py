@@ -2287,6 +2287,7 @@ class Engine:
             if slow is None:
                 return False
             self._slow = None
+            self.slow_failure = None  # it tells of this turn only, not of an earlier one
             t0 = time.monotonic()
             sc = self.scene
             real_time = sc.time

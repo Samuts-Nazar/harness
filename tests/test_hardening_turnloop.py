@@ -369,3 +369,17 @@ def test_an_act_by_nobody_in_particular_is_recorded_without_a_stray_colon():
                           "extractor": [diff()]}, judge=_killers(False), outcomes=True)
     eng.turn("I jump", speakers=[])
     assert eng.log.active([OUTCOME])[0].payload["text"] == "A man stabs."
+
+
+def test_a_failed_earlier_turn_is_not_reported_as_the_next_turns_failure():
+    """A deferred turn that failed was settled and undone; the next turn stands and must not be
+    told it failed (in a world that would also give its trip and its clock back)."""
+    eng, _ = make_engine({"narrator": [narr("N."), narr("N.")], "npc": ["Aye.", "Aye."],
+                          "extractor": [ProviderError("boom"), diff()]})
+    eng.turn("first", defer_slow=True)
+    eng.settle()
+    assert eng.slow_failure is not None
+    eng.turn("second")  # raised the first turn's error before
+    assert eng.slow_failure is None
+    assert [e.payload["text"] for e in eng.log.active([UTTERANCE])
+            if e.payload["speaker"] == PLAYER] == ["second"]
