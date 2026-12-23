@@ -12,6 +12,7 @@ from app.server import create_app
 from app.stacks import FACTS, FakeUk, fake_stack
 from app.tests.test_newgame import MINIMAL
 from app.tests.test_app import _no_local_character_file, make  # noqa: F401 - autouse fixture
+from harness.npcgen import NAMES, NORTHERN
 from harness.outcome import CHARACTER_DEATH
 from harness.providers import ProviderError
 
@@ -176,3 +177,14 @@ def test_a_package_game_in_a_folder_with_an_odd_name_continues_as_itself(tmp_pat
     camp = newgame.open_package(stack, newgame.parse(MINIMAL), root=root, canon_db=False)
     camp.engine.close()
     assert newgame.kind_of(camp.name, root) == newgame.KIND
+
+
+# -- game packages, read line by line -------------------------------------------------------------
+def test_a_made_up_player_name_is_not_one_the_package_gives_somebody(tmp_path):
+    """Without `player.name` the name comes from the tables, and it could be the name of a person
+    in `who_is_here`: the start then failed with a message about a canon moment."""
+    names = NAMES[NORTHERN][0][:6]
+    pkg = newgame.parse(MINIMAL + "start:\n  who_is_here:\n"
+                        + "".join(f"    - {{name: {n}, role: ткач}}\n" for n in names))
+    for seed in range(12):
+        assert newgame._player_name(pkg, f"game-{seed}") not in names

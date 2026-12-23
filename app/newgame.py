@@ -870,13 +870,15 @@ def _sheet(pkg: Package, name: str) -> str:
 
 
 def _player_name(pkg: Package, seed: str) -> str:
-    """The package's name, or one from the npcgen tables (never a canon name)."""
+    """The package's name, or one from the npcgen tables (never a canon name, nor one that
+    the package gives to somebody else)."""
     p = pkg.data["player"]
     if p.get("name"):
         return p["name"]
     sex = infer_sex(p.get("description", ""), p.get("appearance", "")) or "m"
     canon = [e.canonical for e in Glossary.for_world("witcher").entries if e.kind == "person"]
-    return pick_name(NORTHERN, sex, seed, "player", canon)
+    people = [q["name"] for q in pkg.data["start"].get("who_is_here") or [] if q.get("name")]
+    return pick_name(NORTHERN, sex, seed, "player", canon + people)
 
 
 def _player_profile(pkg: Package, name: str, label: str) -> CharacterProfile:
