@@ -248,6 +248,7 @@ _FEM = re.compile(r"\b(жінк\w*|дівч\w*|вона|її|старенька|
                   r"пані)\b", re.I)
 _MASC = re.compile(r"\b(чолов\w*|хлоп\w*|він|його|старий|дід\w*|син|батько|парубок|"
                    r"господар|пан)\b", re.I)
+_MASC_TRADE = {"рибалка", "вояка", "служака"}  # men's words that end like a woman's trade
 _FEM_TRADE = ("ка", "иця", "ниця", "иня")  # корчмарка, ткаля...: only for an occupation noun
 
 
@@ -264,6 +265,8 @@ def infer_sex(*texts: str, role: bool = False) -> str | None:
     if f == m:
         # a lone trade noun (a consonant ending, no feminine form) is male
         words = re.findall(r"[а-яіїєґ']+", text)
+        if role and words and words[0] in _MASC_TRADE:
+            return "m"
         if role and words and words[0].endswith(_FEM_TRADE):
             return "f"
         if role and not f and words and words[0][-1] not in "аяиіеєюї":

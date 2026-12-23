@@ -31,3 +31,9 @@ def test_a_word_that_begins_like_a_short_name_is_not_that_person():
 def test_a_short_name_inside_another_word_does_not_name_the_actor():
     assert beat_as_action("глянув на ярмарок", "Яр") == "Яр глянув на ярмарок."
     assert beat_as_action("рука Яра здригнулася", "Яр") == "Рука Яра здригнулася."
+
+
+# -- npcgen --------------------------------------------------------------------------------------
+def test_a_mans_trade_that_ends_in_ka_is_a_man():
+    assert infer_sex("рибалка", role=True) == "m"
+    assert infer_sex("корчмарка", role=True) == "f"
