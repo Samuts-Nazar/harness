@@ -1214,11 +1214,15 @@ class Engine:
             self._attitude_apply(job, got)
         return ids
 
-    def _extract_correction(self, key: str, text: str, ev: Event, note: str) -> None:
+    def _extract_correction(self, key: str, text: str, ev: Event, note: str,
+                            acts: Sequence[Event] = ()) -> None:
         """Records from a corrected output. The correction is already in the log, so a failure
-        here (a rejected diff, an unreachable model) is noted and only costs the records."""
+        here (a rejected diff, an unreachable model) is noted and only costs the records.
+        `acts`: the observable actions of a corrected narration."""
+        sources = {key: ev, **{f"action{i}": a for i, a in enumerate(acts, 1)}}
         try:
-            self._commit(self._extract([(key, text)]), {key: ev})
+            self._commit(self._extract([(key, text), *((k, a.payload["text"]) for k, a in
+                                                       sources.items() if k != key)]), sources)
         except Exception as e:  # noqa: BLE001
             self._note(note, event=ev.id, error=repr(e)[:200])
 
@@ -1482,7 +1486,8 @@ class Engine:
             sources["narration"] = narr_ev
             segments.append(("narration", out.description))
         for i, action in enumerate(out.actions, 1):
-            ev = self._event(ACTION_EVENT, [], {"text": action}, notability=0.4)
+            ev = self._event(ACTION_EVENT, [], {"text": action}, notability=0.4,
+                             cause_id=sources["narration"].id)  # read from its text
             evs.append(ev)
             sources[f"action{i}"] = ev
             segments.append((f"action{i}", action))
@@ -2665,13 +2670,17 @@ class Engine:
             done += self.log.rollback(ev.id, "model error: narration")
         self._unadmit(came)  # who the old text brought in leaves with it
         self._admitted = []
+        actions: list[str] = []
         try:
             if cause is not None and cause.type == OUTCOME:  # an NPC act's resolution paragraph
                 text = self._resolution_paragraph(self._outcome_of(cause))
                 if not text:
                     raise RuntimeError("the resolution could not be narrated again")
             else:
-                text = self._narrate(model_text, outcome=outcome).description
+                out = self._narrate(model_text, outcome=outcome)
+                text, actions = out.description, out.actions
+                if self.narration == "prose":
+                    actions = self._direct_jobs(text, model_text, [])[1]()
         except Exception:
             self._unadmit(self._admitted)
             self._restore(done, old.id)
@@ -2685,7 +2694,10 @@ class Engine:
         new = self._event(NARRATION, [], {"text": text, "replaces": old.id, "regenerated": True,
                                           **self._brought_in()},
                           witnesses=[], notability=0.4, cause_id=old.cause_id)
-        self._extract_correction("narration", text, new, "regenerated_narration_not_extracted")
+        acts = [self._event(ACTION_EVENT, [], {"text": a}, notability=0.4, cause_id=new.id)
+                for a in actions]
+        self._extract_correction("narration", text, new, "regenerated_narration_not_extracted",
+                                 acts)
         self.refresh_memory()
         res.regenerated, res.text, res.new_event = True, text, new.id
 

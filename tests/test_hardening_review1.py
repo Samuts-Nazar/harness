@@ -4,8 +4,10 @@ import pytest
 
 from harness.db import connect
 from harness.eventlog import EventLog
-from harness.models import PLAYER, CharacterProfile
+from harness.models import ACTION as ACTION_EVENT, PLAYER, CharacterProfile
 from harness.names import Names
+from harness.providers import ProviderError
+from conftest import change, diff, fact, make_engine, narr
 
 
 # -- a name is a capitalised word: an ordinary word is not masked as somebody's name --------------
@@ -43,3 +45,32 @@ def test_the_style_sheets_oath_about_demons_is_not_the_player_character():
     n = Names(EventLog(connect()), {PLAYER: CharacterProfile(PLAYER, "Демон", appearance="чужинець")})
     assert n.mask("innkeeper", "«на всіх демонів»") == "«на всіх демонів»"
     assert n.mask("innkeeper", "Прийшов Демон.") == "Прийшов чужинець."
+
+
+# -- what a narration showed goes with it ---------------------------------------------------------
+def test_a_rewritten_narration_takes_its_observable_actions_with_it():
+    drawn = "The bard draws a sword."
+    d = diff(fact("The bard drew a sword", "action1"),
+             changes=(change("bard", "equipment", "add", "a drawn sword", "action1"),))
+    eng, _ = make_engine({"narrator": [narr(drawn, actions=[drawn]),
+                                       narr("The bard sits.", actions=["The bard sits down."])],
+                          "extractor": [d, diff(fact("The bard sat down", "action1"))]})
+    eng.turn("hello", speakers=[])
+    assert eng.live.snapshot()["bard"]
+    eng.model_error(eng.last_world_output().id, "the bard has no sword")
+    assert not eng.live.snapshot().get("bard")
+    assert [e.payload["text"] for e in eng.log.active([ACTION_EVENT])] == ["The bard sits down."]
+    assert [f.content for f in eng.facts.visible_to("innkeeper", 10**6)] == ["The bard sat down"]
+
+
+def test_a_failed_narration_rewrite_puts_its_observable_actions_back():
+    drawn = "The bard draws a sword."
+    eng, _ = make_engine({"narrator": [narr(drawn, actions=[drawn]), ProviderError("down")],
+                          "extractor": [diff(fact("The bard drew a sword", "action1"))]})
+    eng.turn("hello", speakers=[])
+    with pytest.raises(ProviderError):
+        eng.model_error(eng.last_world_output().id, "no")
+    acts = eng.log.active([ACTION_EVENT])
+    assert [e.payload["text"] for e in acts] == [drawn]
+    assert acts[0].cause_id == eng.last_world_output().id
+    assert [f.content for f in eng.facts.visible_to("innkeeper", 10**6)] == ["The bard drew a sword"]
