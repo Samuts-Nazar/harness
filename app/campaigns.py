@@ -264,8 +264,8 @@ class Campaign:
         """The opaque client key of a character in this campaign."""
         return token_for(self.inks.salt, cid)
 
-    # narration the player cut off (✋) is in the log in full, but only what was delivered was
-    # «said»: how many words of each was shown is kept beside the database
+    # campaigns saved before the engine kept only the delivered words have cut narration in the
+    # log in full, with the number of words shown beside the database
     def _cuts(self) -> dict[str, Any]:
         d = self.engine.campaign_dir
         try:
@@ -274,20 +274,17 @@ class Campaign:
             return {}
         return got if isinstance(got, dict) else {}
 
-    def note_cut_narration(self, cuts: list[tuple[int, str, int]]) -> None:
-        """(event id, its full text, the words shown) of narrations the player cut."""
-        d = self.engine.campaign_dir
-        if d is None or not cuts:
-            return
-        got = self._cuts()
-        for event, full, words in cuts:
-            got[str(event)] = [_text_key(full), words]
-        tmp = d / "shown_narration.json.tmp"
-        try:
-            tmp.write_text(json.dumps(got), encoding="utf-8")
-            os.replace(tmp, d / "shown_narration.json")
-        except OSError:
-            pass  # a display nicety: the turn itself is saved
+    def shown_narration(self, e: Any, cuts: dict[str, Any] | None = None) -> str:
+        """The text of a narration event as far as the player saw it."""
+        text = str(e.payload["text"])
+        cuts = self._cuts() if cuts is None else cuts
+        first = e  # a failed correction wrote it again: how much was seen is kept with the first
+        while str(first.id) not in cuts and first.payload.get("restored"):
+            first = self.engine.log.get(first.payload["replaces"])
+        cut = cuts.get(str(first.id))
+        if isinstance(cut, list) and len(cut) == 2 and cut[0] == _text_key(text):  # an id can be used again after a rollback
+            text = " ".join(text.split()[: cut[1]])
+        return text
 
     def speaker_ids(self) -> list[str]:
         """Everyone the player has seen speak or act, in order of first appearance."""
@@ -314,16 +311,9 @@ class Campaign:
                     out.append(read_entry(e))
                 continue
             if e.type == NARRATION:
-                text = e.payload["text"]
-                shown = e  # a failed correction wrote it again: how much was seen is kept with the first
-                while str(shown.id) not in cuts and shown.payload.get("restored"):
-                    shown = self.engine.log.get(shown.payload["replaces"])
-                cut = cuts.get(str(shown.id))
-                if isinstance(cut, list) and len(cut) == 2 and cut[0] == _text_key(text):  # an id can be used again after a rollback
-                    text = " ".join(text.split()[: cut[1]])
-                    if not text:
-                        continue
-                out.append({"kind": "narr", "text": text, "event": e.id})
+                text = self.shown_narration(e, cuts)
+                if text:
+                    out.append({"kind": "narr", "text": text, "event": e.id})
                 continue
             if e.type == ACTION and e.payload.get("gesture"):
                 # a gesture-only step of an NPC, shown as their action (as the live path does)

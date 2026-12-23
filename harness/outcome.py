@@ -15,7 +15,7 @@ later in the turn (`npc_acts`), because the NPC actions come from the scene dire
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Sequence
 
 from .judge import JudgeError, choice_q, yes_no_q
 from .models import PLAYER, Event
@@ -215,14 +215,17 @@ def record_death(eng: "Engine", o: Outcome, cause: Event) -> Event:
                        "outcome_event": o.event_id}, notability=1.0, cause_id=cause.id)
 
 
-def chronicle(eng: "Engine") -> list[dict[str, Any]]:
-    """The final chronicle: what the player character knew and did, in order, to the death."""
+def chronicle(eng: "Engine", shown: Callable[[Event], str] | None = None) -> list[dict[str, Any]]:
+    """The final chronicle: what the player character knew and did, in order, to the death.
+    `shown(event)`: the part of a narration the player saw (old campaigns stored it whole)."""
     from .models import NARRATION, UTTERANCE
     lines: list[dict[str, Any]] = []
     death: dict[str, Any] | None = None
     for e in eng.log.active([NARRATION, UTTERANCE, OUTCOME, CHARACTER_DEATH]):
         if e.type == NARRATION:
-            lines.append({"kind": "narr", "text": e.payload["text"], "t": e.game_time})
+            text = shown(e) if shown is not None else e.payload["text"]
+            if text:
+                lines.append({"kind": "narr", "text": text, "t": e.game_time})
         elif e.type == UTTERANCE:
             who = eng.ctx.label(PLAYER, e.payload["speaker"], e.id)
             lines.append({"kind": "line", "who": who, "text": e.payload["text"], "t": e.game_time})

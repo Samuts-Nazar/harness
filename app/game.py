@@ -404,7 +404,7 @@ class Game:
     def chronicle(self) -> list[dict[str, Any]]:
         """The final chronicle screen after the death of the player character."""
         from harness.outcome import chronicle
-        return chronicle(self.eng)
+        return chronicle(self.eng, self.camp.shown_narration)
 
     # -- presence (the world pauses while the app is in the background) ---------------------
     def set_visible(self, visible: bool) -> None:
@@ -810,11 +810,12 @@ class Game:
                     self._emit("npc_act", tok=tok, label=label, text=act, event=ev.id)
                 cur["who"] = None
 
-        def on_narration(narration: str) -> None:
+        def on_narration(narration: str) -> int:
             spoken: list[str] = []
             self._stream_narration(narration, spoken, stamp)
             if spoken:
                 entries.append({"kind": "narr", "text": " ".join(spoken)})
+            return len(spoken)  # what the player cut off is not kept by the engine
 
         def on_word(npc: str, w: str) -> None:
             self.visible.wait()
@@ -861,17 +862,10 @@ class Game:
                 en["cut"] = True
         line_ids = [en["event"] for en in npc_entries if "event" in en]
         cut_ids = [en["event"] for en in npc_entries if en.get("cut") and "event" in en]
-        # a narration the output check refused was taken back before it was shown
+        # a narration the output check refused, or that was cut, was taken back by the engine
         narr_ids[:] = [i for i in narr_ids if eng.log.is_active(i)]
         for en, nid in zip([en for en in entries if en["kind"] == "narr"], narr_ids):
             en["event"] = nid  # lets the player say what is wrong with the narration
-        if self.skip_narration:  # remember how much of a cut narration the player saw
-            said = [len(en["text"].split()) for en in entries if en["kind"] == "narr"]
-            full = {ev["id"]: str(ev["payload"]["text"]) for ev in new_events
-                    if ev["type"] == NARRATION and ev["id"] in narr_ids}
-            said += [0] * (len(narr_ids) - len(said))
-            self.camp.note_cut_narration([(nid, full[nid], n) for nid, n in zip(narr_ids, said)
-                                          if n < len(full[nid].split())])
         turn_id = getattr(self._tl, "turn", None)
         for en in entries:
             en["turn"] = turn_id  # a reloaded client matches its replay by this
@@ -894,7 +888,8 @@ class Game:
                 self._save_debug(marks, new_events, t0, first_word, error=repr(failure)[:300])
                 self._emit("retract", message=explain(failure), text=text)
                 return
-            self._save_debug(marks, new_events, t0, first_word, report=eng.reports[-1],
+            kept = [e for e in new_events if eng.log.is_active(e["id"])]  # not a draft or a cut
+            self._save_debug(marks, kept, t0, first_word, report=eng.reports[-1],
                              fast_s=fast_s, waited=waited)
             if world is not None:
                 self.debug = {**self.debug, "world": world.report(since)}

@@ -1448,7 +1448,8 @@ class Engine:
     # -- the turn -------------------------------------------------------
     def _launch(self, out: NarratorOutput, player_text: str, speakers: Sequence[str] | None,
                 turn_events: list[Event], *, check: bool,
-                first_step: tuple[str, Shape, dict[Shape, float]] | None = None) -> _Launch:
+                first_step: tuple[str, Shape, dict[Shape, float]] | None = None,
+                cut: bool = False) -> _Launch:
         """Prose mode: run the scene director (speakers and observable actions). Write the
         narration and action events, and (parallel mode) start the speech check and one chain per
         speaking NPC, each chain waiting for the lines of the NPCs before it so that it hears them.
@@ -1458,9 +1459,11 @@ class Engine:
         the narration events are written, so it is the same in both modes), and in parallel
         mode its first step runs in a worker next to the speech check and the actions lister.
         `first_step`: no narration this turn (empty `out`): nothing is written for it, and the
-        exchange starts from the first step already answered."""
+        exchange starts from the first step already answered. `cut`: `out` is what was delivered of
+        a narration the player interrupted (`_cut_launch`)."""
         speech = None
-        bare = first_step is not None
+        # nothing narrated: the talk alone, or a narration cut before its first word
+        bare = first_step is not None or (cut and not out.description)
         if self.parallel and check:
             speech = self._submit(self._speech_judged, "\n".join(out.texts()))
         living = self._living(speakers)
@@ -1473,9 +1476,11 @@ class Engine:
             if self.parallel and not bare:
                 first = self._submit(self._decide_next, self._exchange_state(director, []),
                                      npcs, out.description, True)
-        if self.narration == "prose" and not bare:
+        if self.narration == "prose" and first_step is None:
             spk, act = self._direct_jobs(out.description, player_text,
                                          [] if living else speakers)
+            if bare:
+                act = list  # no text, no actions
             if self.parallel:
                 fs = self._submit(spk) if spk is not None else None
                 fa = self._submit(act)
@@ -1490,7 +1495,8 @@ class Engine:
         sources: dict[str, Event] = {}
         segments: list[tuple[str, str]] = []
         if not bare:
-            narr_ev = self._event(NARRATION, [], {"text": out.description, **self._brought_in()},
+            narr_ev = self._event(NARRATION, [], {"text": out.description, **self._brought_in(),
+                                                  **({"interrupted": True} if cut else {})},
                                   witnesses=[], notability=0.4)
             evs.append(narr_ev)
             sources["narration"] = narr_ev
@@ -1845,6 +1851,71 @@ class Engine:
                            if self.world_profile is not None else None)
         return out
 
+    # -- a narration the player cut: "said" means delivered ----------------------------------
+    @staticmethod
+    def _delivered(text: str, words: int | None) -> str | None:
+        """What `on_narration` delivered of `text`: None when nothing was cut."""
+        found = list(re.finditer(r"\S+", text))
+        if words is None or words >= len(found):
+            return None
+        return text[: found[words - 1].end()] if words > 0 else ""
+
+    def _cut_launch(self, launch: _Launch, said: str, player_text: str,
+                    speakers: Sequence[str] | None, turn_events: list[Event]) -> _Launch:
+        """The turn after its first narration was cut to `said`: the rest, its actions and the
+        people only the rest brought in never happened, and the director and the NPCs, who had
+        read the whole text, are asked again."""
+        self._note("narration_cut", said=said, full=launch.out.description)
+        self._discard(launch)
+        self._unadmit_unseen(said)
+        out = self._valid_speakers(NarratorOutput(said, speakers=list(launch.out.speakers)))
+        return self._launch(out, player_text, speakers, turn_events, check=False, cut=True)
+
+    def _cut_event(self, ev: Event, words: int | None, turn_events: list[Event],
+                   sources: dict[str, Event], segments: list[tuple[str, str]], key: str) -> str:
+        """The same for a narration written later in the turn (`ev`, extractor segment `key`),
+        which nothing has read yet. Returns the text that stands."""
+        said = self._delivered(ev.payload["text"], words)
+        if said is None:
+            return str(ev.payload["text"])
+        self._note("narration_cut", said=said, full=ev.payload["text"])
+        self.log.rollback(ev.id, "narration cut")
+        came = key == "narration"  # the paragraph that resolves an act brings nobody in
+        if came:
+            self._unadmit_unseen(said)
+        del sources[key]
+        segments[:] = [(k, t) for k, t in segments if k != key]
+        if said:
+            new = self._event(NARRATION, [], {"text": said, "interrupted": True,
+                                              **(self._brought_in() if came else {})},
+                              witnesses=[], notability=0.4, cause_id=ev.cause_id)
+            turn_events.append(new)
+            sources[key] = new
+            segments.append((key, said))
+        return said
+
+    def _unadmit_unseen(self, said: str) -> None:
+        """Of the people this turn's narration brought in, those the delivered part does not show
+        were never here."""
+        came = list(self._admitted)
+        if not came:
+            return
+        from .scene_cast import remove_people
+
+        ids = [ev.payload["character"] for ev, _, _ in came]
+        seen: set[str] = set()
+        if said:
+            got = self._ask_safe([f"Narration (it stops where the listener cut it off): {said}"], {
+                c: yes_no_q(f"Does this text itself show {self.names.describe(c)} physically "
+                            "present here (not only mentioned)?", "cast_seen") for c in ids})
+            if isinstance(got, JudgeError):
+                self._note("cast_seen_unavailable", error=str(got)[:200])
+                seen = {c for c in ids if remove_people(
+                    said, [self.names.label(c), self.names.real(c)])[1]}
+            else:
+                seen = {c for c in ids if got[c].answer}
+        self._unadmit([x for x, c in zip(came, ids) if c not in seen])
+
     def _discard(self, launch: _Launch) -> None:
         """The narration was rejected after the chains had started: forget it all."""
         for ev in launch.events:
@@ -2025,7 +2096,7 @@ class Engine:
         *,
         handle: InterruptHandle | None = None,
         on_word: Callable[[str, str], None] | None = None,
-        on_narration: Callable[[str], None] | None = None,
+        on_narration: Callable[[str], int | None] | None = None,
         defer_slow: bool = False,
     ) -> TurnResult:
         """Run one turn. `defer_slow` (task 19, fast/slow lane): return as soon as the player has
@@ -2034,7 +2105,9 @@ class Engine:
         overrides it); in json mode the narrator does. `on_word(speaker, word)` receives the
         delivered words; a handle fired from inside it interrupts live. `on_narration(text)` is
         called once with the accepted narration, before the first NPC word (it may block to pace
-        the narration out; the parallel work goes on meanwhile).
+        the narration out; the parallel work goes on meanwhile). It returns how many words of the
+        text were delivered when the player cut it (None: all of it): only those were said, and
+        what was already prepared from the whole text is done again.
 
         Parallel mode (see `parallel`): once the narrator has answered, its speech check, the
         director and then each speaking NPC's chain (line, then the line's check) run
@@ -2112,11 +2185,19 @@ class Engine:
                 launch = self._launch(out, model_text, speakers, turn_events, check=False)
 
             turn_events.extend(ev for ev, _, _ in self._admitted)  # undone with the turn
+            ended_by_cut = False
             if on_narration is not None and first_step is None:
-                on_narration(out.description)
+                said = self._delivered(out.description, on_narration(out.description))
+                if said is not None:
+                    if handle is not None and handle.requested:  # the player cut the turn too
+                        ended_by_cut, speakers = True, []  # nobody is asked to speak
+                    launch = self._cut_launch(launch, said, model_text, speakers, turn_events)
+                    out = launch.out
             sources = {**{k: ev for k, ev in player_pairs}, **launch.sources}
             segments = [*[(k, ev.payload["text"]) for k, ev in player_pairs], *launch.segments]
-            result = TurnResult(out.description, actions=list(out.actions))
+            result = TurnResult(out.description, actions=list(out.actions),
+                                interrupted=ended_by_cut,
+                                stop_reason="interrupted" if ended_by_cut else "")
             if self._living(speakers):
                 self._exchange(launch, result, turn_events, sources, segments, handle, on_word)
                 if (first_step is not None and not result.interrupted
@@ -2124,7 +2205,9 @@ class Engine:
                         and not any(k == "gesture" for k, _, _ in result.exchange)):
                     out = self._narrate_empty(narr_text, turn_events, sources, segments, result)
                     if on_narration is not None:
-                        on_narration(out.description)
+                        result.narration = self._cut_event(
+                            sources["narration"], on_narration(out.description), turn_events,
+                            sources, segments, "narration")
             for npc in launch.speakers:  # classic, or a fixed list of speakers
                 if npc in launch.chains:
                     prep, fut = launch.chains[npc]
@@ -2396,7 +2479,7 @@ class Engine:
 
     def _resolve_npc_acts(self, launch: "_Launch", result: "TurnResult", turn_events: list[Event],
                           sources: dict[str, Event], segments: list[tuple[str, str]],
-                          on_narration: Callable[[str], None] | None) -> list[Outcome]:
+                          on_narration: Callable[[str], int | None] | None) -> list[Outcome]:
         """Acts of NPCs toward the player (attack, theft, arrest) are judged like the player's
         own: the world decides, then one short paragraph narrates only that. The director has
         already listed the acts, so this is the step after the first narration."""
@@ -2424,9 +2507,10 @@ class Engine:
                 key = f"narration~{len(done) + 1}"
                 sources[key] = nev
                 segments.append((key, para))
-                result.narration = result.narration + "\n\n" + para
                 if on_narration is not None:
-                    on_narration(para)
+                    para = self._cut_event(nev, on_narration(para), turn_events, sources,
+                                           segments, key)
+                result.narration = (result.narration + "\n\n" + para).strip()
             if o2.died:  # the later acts find nobody to act on
                 break
         return done
