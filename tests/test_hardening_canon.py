@@ -77,3 +77,22 @@ def test_usual_place_in_the_life_context_is_not_taken_from_the_future():
     c, _ = _canon()
     assert "Usual place: ?" in _life_context(c, "char:yarosh", as_of=0)
     assert "Usual place: ратуша" in _life_context(c, "char:yarosh", as_of=START)
+
+
+def test_a_knower_row_without_a_time_is_not_knowledge_before_the_event():
+    c, ids = _canon()
+    c.con.execute("UPDATE canon_knower SET learned_t=NULL WHERE event_id IN (?,?)", (ids["e3"], ids["e4"]))
+    q = "комендантську годину в ратуші"
+    assert ids["e4"] not in [e["id"] for e in c.recall("char:yarosh", q, START)["events"]]
+    assert c.recall("char:yarosh", q, START)["n_known"] == 1
+    assert ids["e4"] in [e["id"] for e in c.recall("char:yarosh", q, 10 ** 6)["events"]]
+    assert c.secrets_about("char:yarosh", "Ярош підкупив капітана", 0) != [], "not known before it happens"
+
+
+def test_a_persons_own_way_of_knowing_wins_over_their_groups():
+    c, ids = _canon()
+    c.con.execute("INSERT INTO canon_knower VALUES (?,?,?,?,?,?,?,?)",
+                  (ids["e3"], "coll:guards", "hearsay", "char:bart", 0, START, "hour", None))
+    ev = c.recall("char:captain", "Ярош підкупив капітана", START)["events"]
+    got = next(e for e in ev if e["id"] == ids["e3"])
+    assert got["how_known"] == "witnessed" and got["source"] is None

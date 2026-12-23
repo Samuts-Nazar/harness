@@ -221,9 +221,11 @@ class Canon:
         with self._lock:
             hs = self.holders(holder)
             ph = ",".join("?" * len(hs))
+            # a row without a time means "learned when it happened"; the holder's own row is last: it wins
             known = {r["event_id"]: dict(r) for r in self.con.execute(
-                f"SELECT event_id, entity, channel, source, learned_t FROM canon_knower "
-                f"WHERE entity IN ({ph}) AND COALESCE(learned_t, -999999999) <= ?", (*hs, as_of))}
+                f"SELECT k.event_id, k.entity, k.channel, k.source, k.learned_t FROM canon_knower k "
+                f"JOIN record r ON r.id=k.event_id WHERE k.entity IN ({ph}) "
+                f"AND COALESCE(k.learned_t, r.t_from) <= ? ORDER BY k.entity = ?", (*hs, as_of, holder))}
             scored = self.rank(query, known, min_cover=min_cover)
             top = sorted(scored, key=lambda e: -scored[e])[:k]
             if verify is not None and top:
@@ -284,7 +286,8 @@ class Canon:
             hs = self.holders(holder)
             ph = ",".join("?" * len(hs))
             known = {r[0] for r in self.con.execute(
-                f"SELECT event_id FROM canon_knower WHERE entity IN ({ph}) AND COALESCE(learned_t,-999999999) <= ?", (*hs, as_of))}
+                f"SELECT k.event_id FROM canon_knower k JOIN record r ON r.id=k.event_id "
+                f"WHERE k.entity IN ({ph}) AND COALESCE(k.learned_t, r.t_from) <= ?", (*hs, as_of))}
             pool = {r[0] for r in self.con.execute("SELECT id FROM canon_event WHERE loudness < 0.4")} - known
             scored = self.rank(topic, pool)
             return [{"id": e, "score": round(v, 3)} for e, v in sorted(scored.items(), key=lambda kv: -kv[1])]
