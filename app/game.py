@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import threading
 import time
@@ -719,6 +720,11 @@ class Game:
             last.join()  # one thread on the engine and its database at a time
         try:
             self._turn(text, handle, eng, rec, spend, t0)
+        except BaseException as e:  # noqa: BLE001 - whatever failed, the player is not left locked
+            logging.getLogger(__name__).exception("the turn's thread failed")
+            if self.turn_no == turn and self.phase != "idle":  # nothing was kept as told
+                self.phase = "idle"
+                self._emit("error", message=explain(e), text=text, detail=type(e).__name__)
         finally:
             self._ended = eng.ended  # this thread is the database's only user here
             self.camp.inks.flush()  # inks given to new characters this turn (no lock held)
