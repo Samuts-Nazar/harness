@@ -260,3 +260,11 @@ def test_a_replaced_line_still_answers_what_the_speaker_noticed():
     prompts = [text_of(m) for _, m in prov.calls if "Dandelion" in m[0]["content"]]
     assert "just noticed" in prompts[-1] and "drawn sword" in prompts[-1]
     assert eng.notices.pending("bard") == []  # surfaced by the line that stands
+
+
+def test_a_huge_number_is_a_rejected_diff_not_a_crash():
+    from harness.extractor import DiffValidationError
+
+    fact = {"content": "x", "source": "narration", "notability": 10 ** 400}
+    with pytest.raises(DiffValidationError):
+        validate_diff({"new_facts": [fact]}, present=[], sources={"narration"})

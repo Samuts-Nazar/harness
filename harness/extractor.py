@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import copy
 import json
-import math
 import re
 from dataclasses import dataclass, field, replace
 from typing import Any, Collection
@@ -63,8 +62,7 @@ def _notability(f: dict[str, Any], where: str) -> float:
     if (
         isinstance(nb, bool)
         or not isinstance(nb, (int, float))
-        or math.isnan(nb)
-        or not 0.0 <= nb <= 1.0
+        or not 0.0 <= nb <= 1.0  # also NaN; a huge integer must not be made a float
     ):
         raise DiffValidationError(f"{where}: notability must be a number in [0, 1]")
     return float(nb)
