@@ -26,7 +26,7 @@ def test_narrator_does_not_see_what_others_hide():
 
 
 # -- judge parsing ---------------------------------------------------------------------------------
-from harness.judge import (LLMJudge, choice_q,  # noqa: E402
+from harness.judge import (DecisionJudge, JudgeError, LLMJudge, choice_q,  # noqa: E402
                            score_q, yes_no_q)
 from harness.providers import FakeProvider  # noqa: E402
 
@@ -65,3 +65,25 @@ def test_llm_judge_rejects_a_score_that_is_not_a_number():
     j = llm(bad, json.dumps({"q": {"answer": 2}}))
     assert one(j, score_q("?", legend=("a", "b", "c"))).answer == 2
 
+
+def _hosted(answers):
+    import httpx
+
+    def reply(request):
+        return httpx.Response(200, json={"answers": answers, "usage": {}})
+
+    from harness.policy import DEFAULT_JUDGE_FIRST
+    return DecisionJudge("k", DEFAULT_JUDGE_FIRST,
+                         client=httpx.Client(transport=httpx.MockTransport(reply)))
+
+
+@pytest.mark.parametrize("answers,question", [
+    ({"q": {"choice": "banana"}}, choice_q("?", ["a", "b"])),
+    ({"q": ["a"]}, choice_q("?", ["a", "b"])),
+    (["a"], choice_q("?", ["a", "b"])),
+    ({"q": {"noul": 7}}, yes_no_q("?")),
+    ({"q": {"choice": "a", "probabilities": ["a"]}}, choice_q("?", ["a", "b"])),
+])
+def test_hosted_judge_raises_judge_error_on_a_malformed_answer(answers, question):
+    with pytest.raises(JudgeError):
+        one(_hosted(answers), question)

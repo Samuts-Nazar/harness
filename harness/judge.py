@@ -107,14 +107,18 @@ def _jev_judgment(q: Question, a: Mapping[str, Any], backend: str = "jev") -> Ju
     try:
         if q.kind == YES_NO:
             p = float(a["noul"])
+            if not 0.0 <= p <= 1.0:
+                raise ValueError("probability out of range")
             return Judgment(p >= 0.5, {"yes": p, "no": 1 - p}, max(p, 1 - p), backend=backend)
         probs = {k: float(v) for k, v in (a.get("probabilities") or {}).items()}
         if q.kind == CHOICE:
             ch = a["choice"]
+            if ch not in q.options:
+                raise ValueError(f"{ch!r} is not an option")
             return Judgment(ch, probs, probs.get(ch, 1.0), backend=backend)
         return Judgment(q.lo + float(a["score"]), probs, max(probs.values(), default=1.0),
                         backend=backend)
-    except (KeyError, TypeError, ValueError) as e:
+    except (KeyError, TypeError, ValueError, AttributeError) as e:
         raise JudgeError(f"unexpected Jev answer {a!r}: {e}") from e
 
 
@@ -155,7 +159,7 @@ class DecisionJudge(Judge):
             raise JudgeError(f"{self.model} call failed: {e}") from e
         try:
             return {n: _jev_judgment(q, answers[n], self.model) for n, q in questions.items()}
-        except KeyError as e:
+        except (KeyError, TypeError, IndexError) as e:
             raise JudgeError(f"{self.model} answer missing {e}") from e
 
 
