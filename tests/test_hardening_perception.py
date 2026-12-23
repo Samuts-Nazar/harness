@@ -90,3 +90,11 @@ def test_what_an_npc_said_before_someone_walked_in_is_not_listed_as_just_said():
     eng.turn("hello again", speakers=["innkeeper"])
     prompt = [m for model, m in prov.calls if model == "npc"][-1][-1]["content"]
     assert "What you have already said" not in prompt
+
+
+def test_losing_something_from_a_closed_bag_is_not_noticed():
+    eng, _ = make_engine({})
+    _add(eng, PLAYER, "a satchel", observable=True, id="item:bag", location="worn")
+    _add(eng, PLAYER, "a sealed letter", observable=True, id="item:letter", location="in:item:bag")
+    eng.apply_state_change(StateChange(PLAYER, "inventory", "remove", "a sealed letter", True))
+    assert "letter" not in _known(eng, "bard")
