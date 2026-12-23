@@ -2,7 +2,7 @@
 import pytest
 
 from harness.judge import FakeJudge
-from harness.models import ACTION as ACTION_EVENT, INTERRUPTION, PLAYER, UTTERANCE
+from harness.models import ACTION as ACTION_EVENT, INTERRUPTION, PLAYER, SCENE_ENTRY, UTTERANCE
 from harness.pipeline import ExtractionRejected
 from harness.providers import ProviderError
 from harness.streaming import InterruptHandle
@@ -218,3 +218,40 @@ def test_a_failed_narration_rewrite_keeps_what_the_old_narration_recorded():
     after = _state_of(eng)
     after[3].remove("correction")
     assert after == before
+
+
+# -- a rewritten narration takes back the people the old one brought in --------------------------
+@pytest.mark.parametrize("who", ["canon", "passer_by"])
+def test_model_error_on_a_narration_removes_who_it_brought_in(who):
+    import test_scene_cast as sc
+
+    text, mention = (("Біля стійки сидить Ґеральт.", "Ґеральт") if who == "canon" else
+                     ("Увійшов худий хлопчик-посильний.", "худий хлопчик-посильний"))
+    eng, *_ = sc.make([text, "Тихо."], [mention],
+                      extractor_tail=["none", diff(), "none", diff()])
+    eng.scene.outside = ("myrra",)
+    before = set(eng.profiles)
+    eng.turn("*Озираюсь.*")
+    assert len(eng.scene.present) == 3
+    eng.model_error(eng.last_world_output().id, "nobody came in")
+    assert eng.scene.present == (PLAYER, "horst") and eng.scene.outside == ("myrra",)
+    assert not eng.log.active([SCENE_ENTRY])
+    if who == "passer_by":
+        assert set(eng.profiles) == before
+
+
+def test_a_failed_narration_rewrite_keeps_who_was_brought_in():
+    import test_scene_cast as sc
+
+    eng, prov, *_ = sc.make(["Увійшов худий хлопчик-посильний.", ProviderError("down")],
+                            ["худий хлопчик-посильний"])
+    eng.turn("*Озираюсь.*")
+    present, profiles = eng.scene.present, set(eng.profiles)
+    with pytest.raises(ProviderError):
+        eng.model_error(eng.last_world_output().id, "no")
+    assert eng.scene.present == present and set(eng.profiles) == profiles
+    assert [e.payload["character"] for e in eng.log.active([SCENE_ENTRY])] == [present[-1]]
+    prov.script["narrator"] = ["Тихо."]
+    prov.script["extractor"] = ["none", diff()]
+    eng.model_error(eng.last_world_output().id, "no")  # and a later one still takes them back
+    assert eng.scene.present == (PLAYER, "horst")

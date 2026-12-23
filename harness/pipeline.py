@@ -571,6 +571,8 @@ class Engine:
                                ("utterance_event", new)):
                 if payload.get(key) in table:
                     payload[key] = table[payload[key]]
+            if "admitted" in payload:
+                payload["admitted"] = [[new.get(a, a), c, o] for a, c, o in payload["admitted"]]
             if i == head:
                 payload.pop("regenerated", None)
                 payload.update(replaces=i, restored=True)
@@ -927,6 +929,12 @@ class Engine:
                 self._save_setup()
             self.refresh_memory()
         admitted.clear()
+
+    def _brought_in(self) -> dict[str, Any]:
+        """For a narration event: the entries its text made, so that rewriting it takes them
+        back (`_renarrate`)."""
+        got = [[ev.id, created, outside] for ev, created, outside in self._admitted]
+        return {"admitted": got} if got else {}
 
     def _valid_speakers(self, out: NarratorOutput) -> NarratorOutput:
         by_name = {p.name.lower(): c for c, p in self.profiles.items()}
@@ -1459,8 +1467,8 @@ class Engine:
         sources: dict[str, Event] = {}
         segments: list[tuple[str, str]] = []
         if not bare:
-            narr_ev = self._event(NARRATION, [], {"text": out.description}, witnesses=[],
-                                  notability=0.4)
+            narr_ev = self._event(NARRATION, [], {"text": out.description, **self._brought_in()},
+                                  witnesses=[], notability=0.4)
             evs.append(narr_ev)
             sources["narration"] = narr_ev
             segments.append(("narration", out.description))
@@ -1583,7 +1591,8 @@ class Engine:
         written after the exchange (note `empty_exchange_narrated`)."""
         self._note("empty_exchange_narrated")
         out = self._narrate(player_text)
-        ev = self._event(NARRATION, [], {"text": out.description}, witnesses=[], notability=0.4)
+        ev = self._event(NARRATION, [], {"text": out.description, **self._brought_in()},
+                         witnesses=[], notability=0.4)
         turn_events.append(ev)
         sources["narration"] = ev
         segments.append(("narration", out.description))
@@ -2616,7 +2625,15 @@ class Engine:
         narrator's context. The player's input stays. Failing puts the old text back."""
         model_text, outcome = self._turn_input_before(old)
         cause = self.log.get(old.cause_id) if old.cause_id is not None else None
+        sc = self.scene
+        was = sc.present, sc.outside, dict(self.profiles), dict(self.vitals.people)
+        came = [(self.log.get(i), created, outside)
+                for i, created, outside in old.payload.get("admitted", ())]
         done = self.log.rollback(old.id, "model error: narration")
+        for ev, _, _ in came:
+            done += self.log.rollback(ev.id, "model error: narration")
+        self._unadmit(came)  # who the old text brought in leaves with it
+        self._admitted = []
         try:
             if cause is not None and cause.type == OUTCOME:  # an NPC act's resolution paragraph
                 text = self._resolution_paragraph(self._outcome_of(cause))
@@ -2625,10 +2642,17 @@ class Engine:
             else:
                 text = self._narrate(model_text, outcome=outcome).description
         except Exception:
+            self._unadmit(self._admitted)
             self._restore(done, old.id)
+            sc.present, sc.outside = was[0], was[1]
+            self.profiles.update(was[2])
+            self.vitals.people.update(was[3])
+            if self._owns_conn:
+                self._save_setup()
             self.refresh_memory()
             raise
-        new = self._event(NARRATION, [], {"text": text, "replaces": old.id, "regenerated": True},
+        new = self._event(NARRATION, [], {"text": text, "replaces": old.id, "regenerated": True,
+                                          **self._brought_in()},
                           witnesses=[], notability=0.4, cause_id=old.cause_id)
         self._extract_correction("narration", text, new, "regenerated_narration_not_extracted")
         self.refresh_memory()
