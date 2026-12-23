@@ -400,8 +400,8 @@ def short_portrait(spec: NpcSpec, style: object, complete: Callable[[list[dict[s
         return fail(f"call failed: {type(e).__name__}: {str(e)[:150]}")
     m = _YAML_FENCE.search(reply or "")
     try:
-        d = yaml.safe_load(m.group(1) if m else reply)
-    except yaml.YAMLError:
+        d = yaml.safe_load(m.group(1) if m else reply or "")
+    except (yaml.YAMLError, ValueError, TypeError, RecursionError):  # an odd date, deep nesting
         return fail("unparseable reply: invalid YAML")
     if not isinstance(d, dict) or not isinstance(d.get("stances"), list):
         return fail("unparseable reply: no stances mapping")
