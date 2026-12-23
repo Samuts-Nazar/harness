@@ -8,7 +8,9 @@ translated for display (`Translator`).
 from __future__ import annotations
 
 import difflib
+import hashlib
 import json
+import os
 import re
 import time
 from dataclasses import dataclass, field
@@ -124,6 +126,10 @@ class Recorder:
 
     def stream(self, model: str, messages: Messages) -> Iterator[str]:
         yield from self.inner.stream(model, messages)
+
+
+def _text_key(text: str) -> str:
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
 
 
 def _english(text: str) -> bool:
@@ -257,6 +263,31 @@ class Campaign:
         """The opaque client key of a character in this campaign."""
         return token_for(self.inks.salt, cid)
 
+    # narration the player cut off (✋) is in the log in full, but only what was delivered was
+    # «said»: how many words of each was shown is kept beside the database
+    def _cuts(self) -> dict[str, Any]:
+        d = self.engine.campaign_dir
+        try:
+            got = json.loads((d / "shown_narration.json").read_text(encoding="utf-8")) if d else {}
+        except (OSError, ValueError):
+            return {}
+        return got if isinstance(got, dict) else {}
+
+    def note_cut_narration(self, cuts: list[tuple[int, str, int]]) -> None:
+        """(event id, its full text, the words shown) of narrations the player cut."""
+        d = self.engine.campaign_dir
+        if d is None or not cuts:
+            return
+        got = self._cuts()
+        for event, full, words in cuts:
+            got[str(event)] = [_text_key(full), words]
+        tmp = d / "shown_narration.json.tmp"
+        try:
+            tmp.write_text(json.dumps(got), encoding="utf-8")
+            os.replace(tmp, d / "shown_narration.json")
+        except OSError:
+            pass  # a display nicety: the turn itself is saved
+
     def speaker_ids(self) -> list[str]:
         """Everyone the player has seen speak or act, in order of first appearance."""
         out: list[str] = []
@@ -274,6 +305,7 @@ class Campaign:
     def transcript(self) -> list[dict[str, Any]]:
         """What the player has seen so far, rebuilt from the event log (a reopened campaign)."""
         out: list[dict[str, Any]] = [{"kind": "intro", "text": self.intro}]
+        cuts = self._cuts()
         for e in self.engine.log.active([NARRATION, UTTERANCE, ACTION, readable.READ_EVENT]):
             if e.type == readable.READ_EVENT:  # what the player read, as he saw it
                 if e.payload.get("reader") == PLAYER:
@@ -281,7 +313,13 @@ class Campaign:
                     out.append(read_entry(e))
                 continue
             if e.type == NARRATION:
-                out.append({"kind": "narr", "text": e.payload["text"], "event": e.id})
+                text = e.payload["text"]
+                cut = cuts.get(str(e.id))
+                if cut and cut[0] == _text_key(text):  # an id can be used again after a rollback
+                    text = " ".join(text.split()[: cut[1]])
+                    if not text:
+                        continue
+                out.append({"kind": "narr", "text": text, "event": e.id})
                 continue
             if e.type == ACTION and e.payload.get("gesture"):
                 # a gesture-only step of an NPC, shown as their action (as the live path does)

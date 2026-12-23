@@ -856,6 +856,13 @@ class Game:
         cut_ids = [en["event"] for en in npc_entries if en.get("cut") and "event" in en]
         for en, nid in zip([en for en in entries if en["kind"] == "narr"], narr_ids):
             en["event"] = nid  # lets the player say what is wrong with the narration
+        if self.skip_narration:  # remember how much of a cut narration the player saw
+            said = [len(en["text"].split()) for en in entries if en["kind"] == "narr"]
+            full = {ev["id"]: str(ev["payload"]["text"]) for ev in new_events
+                    if ev["type"] == NARRATION and ev["id"] in narr_ids}
+            said += [0] * (len(narr_ids) - len(said))
+            self.camp.note_cut_narration([(nid, full[nid], n) for nid, n in zip(narr_ids, said)
+                                          if n < len(full[nid].split())])
         turn_id = getattr(self._tl, "turn", None)
         for en in entries:
             en["turn"] = turn_id  # a reloaded client matches its replay by this
