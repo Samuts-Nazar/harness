@@ -7,6 +7,7 @@ from harness.eventlog import EventLog
 from harness.models import ACTION as ACTION_EVENT, PLAYER, UTTERANCE, CharacterProfile
 from harness.names import Names
 from harness.providers import ProviderError
+from harness.state import StateChange
 from harness.streaming import InterruptHandle
 from conftest import change, diff, fact, make_engine, narr
 
@@ -120,3 +121,12 @@ def test_a_cut_as_the_line_begins_writes_no_empty_line():
     res = eng.turn("hello", speakers=["innkeeper", "bard"], handle=h)
     said = [e.payload["text"] for e in eng.log.active([UTTERANCE])]
     assert "" not in said and res.interrupted
+
+
+# -- a campaign made before records named the player character -----------------------------------
+def test_an_item_an_old_record_calls_the_players_can_still_be_removed():
+    eng, _ = make_engine({"narrator": [narr("N.")], "extractor": [diff(changes=(
+        change("bard", "equipment", "remove", "the player's knife", "player"),))]})
+    eng.apply_state_change(StateChange("bard", "equipment", "add", "the player's knife", True))
+    eng.turn("I take my knife back.", speakers=[])
+    assert not eng.live.snapshot().get("bard")

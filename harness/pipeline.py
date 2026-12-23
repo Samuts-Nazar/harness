@@ -672,12 +672,16 @@ class Engine:
 
     def _name_the_player(self, data: Any) -> Any:
         """The extractor sees the player character's id ("player") and writes him as "the
-        player" in records; a record names him, like anyone else (masked at retrieval)."""
+        player" in records; a record names him, like anyone else (masked at retrieval). An item
+        that an older record already calls "the player's" keeps that text, or no change finds it."""
         me = self.names.real(PLAYER) if PLAYER in self.profiles else ""
         if isinstance(data, dict):
             for key, field in (("new_facts", "content"), ("state_changes", "item")):
+                have = ({i for el in self.live.snapshot().values() for _, i in el}
+                        if key == "state_changes" else set())
                 for entry in data.get(key) or []:
-                    if isinstance(entry, dict) and isinstance(entry.get(field), str):
+                    if (isinstance(entry, dict) and isinstance(entry.get(field), str)
+                            and entry[field].strip() not in have):
                         entry[field] = name_player(entry[field], me)
         return data
 
