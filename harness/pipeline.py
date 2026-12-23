@@ -907,7 +907,15 @@ class Engine:
             if cid in self.scene.present:
                 continue
             outside = cid in self.scene.outside
-            ev = self.enter_scene(cid)
+            try:
+                ev = self.enter_scene(cid)
+            except Exception:  # nobody came in, and a passer-by was never made
+                if adm.kind == "passer_by" and cid not in before:
+                    self.profiles.pop(cid, None)
+                    self.vitals.people.pop(cid, None)
+                    if self._owns_conn:
+                        self._save_setup()
+                raise
             # only a generated passer-by's profile is dropped on undo; a canon profile stays
             # made (harness/canon/play.py keeps it), as for any canon person of the campaign
             entry = (ev, adm.kind == "passer_by" and cid not in before, outside)
@@ -1381,19 +1389,25 @@ class Engine:
         if character in sc.present:
             raise ValueError(f"{character!r} is already in the scene")
         others = [c for c in sc.present]
+        was = sc.present, sc.outside
         sc.outside = tuple(c for c in sc.outside if c != character)
         ev = self._event(SCENE_ENTRY, [character], {"character": character}, notability=0.4)
         sc.present = sc.present + (character,)
         snap = self.live.snapshot()
-        for (cat, item), obs in snap.get(character, {}).items():
-            if items.is_observable(obs, snap):
-                self._observe(_observed_text(obs, self.ctx.name(character), cat, item),
-                              self._perceivers(obs, others), ev)
-        for other in others:
-            for (cat, item), obs in snap.get(other, {}).items():
+        try:
+            for (cat, item), obs in snap.get(character, {}).items():
                 if items.is_observable(obs, snap):
-                    self._observe(_observed_text(obs, self.ctx.name(other), cat, item),
-                                  self._perceivers(obs, [character]), ev)
+                    self._observe(_observed_text(obs, self.ctx.name(character), cat, item),
+                                  self._perceivers(obs, others), ev)
+            for other in others:
+                for (cat, item), obs in snap.get(other, {}).items():
+                    if items.is_observable(obs, snap):
+                        self._observe(_observed_text(obs, self.ctx.name(other), cat, item),
+                                      self._perceivers(obs, [character]), ev)
+        except Exception:  # half an entry is none: no caller knows about it yet
+            self.log.rollback(ev.id, "entry failed")
+            sc.present, sc.outside = was
+            raise
         self.refresh_memory()
         return ev
 
@@ -2301,10 +2315,10 @@ class Engine:
                 self._promote_portraits()
                 self._turn_report(slow.player_event.id, slow.result)
                 for u in slow.result.utterances:
-                    self.agents.promote(u.payload["speaker"], sc)
+                    self.agents.promote(u.payload["speaker"], sc, slow.player_event.id)
                 self._prefetch()
                 sc.time = real_time
-                self.process_natural_deaths()
+                slow.turn_events += self.process_natural_deaths()  # undone with the turn
                 self.refresh_memory()
                 for hook in list(self.after_settle):
                     hook()

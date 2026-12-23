@@ -23,8 +23,9 @@ class AgentRegistry:
     def is_agent(self, character: str) -> bool:
         return character in self.agents()
 
-    def promote(self, character: str, scene: Scene) -> bool:
-        """Idempotent. Returns True if the character was newly promoted."""
+    def promote(self, character: str, scene: Scene, cause_id: int | None = None) -> bool:
+        """Idempotent. Returns True if the character was newly promoted. `cause_id`: the player's
+        input of the turn that did it (undone with the turn)."""
         if self.is_agent(character):
             return False
         self.log.append(
@@ -34,6 +35,7 @@ class AgentRegistry:
             participants=[character],
             witnesses=[],
             payload={"character": character},
+            cause_id=cause_id,
         )
         return True
 
