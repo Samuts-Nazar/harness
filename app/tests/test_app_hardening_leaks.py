@@ -6,6 +6,7 @@ from starlette.testclient import TestClient
 
 from app.server import create_app
 from app.tests.test_app import _no_local_character_file, make  # noqa: F401 - autouse fixture
+from harness.outcome import Outcome, record_death, record_outcome
 from harness.pipeline import Challenge
 
 
@@ -36,3 +37,17 @@ def test_a_rewritten_gesture_is_answered_as_the_player_sees_it(monkeypatch):
     body = c.post("/api/model_error", json={"event": 999, "explanation": "не так"}).text
     assert "elza" not in body and "Ельза" not in body and "Горст" not in body
     assert g.transcript[-1]["text"] in body
+
+
+def test_the_final_chronicle_names_no_stranger_and_has_no_english_frame():
+    """A death by the hand of someone never introduced: the chronicle is the player's screen."""
+    g, c = played()
+    eng = g.eng
+    assert not eng.names.knows("player", "horst")
+    blow = Outcome("works", "force", True, "horst", "Горст: Горст б'є ножем.")
+    blow, _ = record_outcome(eng, blow, None)
+    record_death(eng, blow, eng.log.active()[-1])
+    end = c.get("/api/state").json()["chronicle"]
+    mine = [x["text"] for x in end if x["kind"] in ("outcome", "death")]
+    assert mine and "б'є ножем" in mine[-1]
+    assert not any("Горст" in t or "dies" in t for t in mine), mine

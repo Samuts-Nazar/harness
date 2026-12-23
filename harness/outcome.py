@@ -227,10 +227,14 @@ def chronicle(eng: "Engine") -> list[dict[str, Any]]:
             who = eng.ctx.label(PLAYER, e.payload["speaker"], e.id)
             lines.append({"kind": "line", "who": who, "text": e.payload["text"], "t": e.game_time})
         elif e.type == OUTCOME and e.payload.get("verdict") != WORKS:
-            lines.append({"kind": "outcome", "text": e.payload["text"],
+            # an act by someone else is stored under their real name: masked like all he sees
+            lines.append({"kind": "outcome", "text": eng.ctx.mask(PLAYER, e.payload["text"]),
                           "verdict": e.payload["verdict"], "t": e.game_time})
         elif e.type == CHARACTER_DEATH:  # written before the death is narrated: shown last
-            death = {"kind": "death", "text": e.payload["text"], "t": e.game_time}
+            text = e.payload["text"]
+            _, english, what = text.partition(" dies: ")  # the record's frame, not for the page
+            death = {"kind": "death", "t": e.game_time,
+                     "text": eng.ctx.mask(PLAYER, f"Загибель. {what}" if english else text)}
     if death:
         lines.append(death)
     return lines
