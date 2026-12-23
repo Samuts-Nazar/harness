@@ -3,7 +3,7 @@ import pytest
 
 from harness.judge import FakeJudge
 from harness.models import ACTION as ACTION_EVENT, INTERRUPTION, PLAYER, SCENE_ENTRY, UTTERANCE
-from harness.pipeline import ExtractionRejected
+from harness.pipeline import ExtractionRejected, InterruptionError
 from harness.providers import ProviderError
 from harness.streaming import InterruptHandle
 from conftest import change, diff, fact, make_engine
@@ -255,3 +255,27 @@ def test_a_failed_narration_rewrite_keeps_who_was_brought_in():
     prov.script["extractor"] = ["none", diff()]
     eng.model_error(eng.last_world_output().id, "no")  # and a later one still takes them back
     assert eng.scene.present == (PLAYER, "horst")
+
+
+# -- an old line is not rewound (decisions: "Interruption and errors") --------------------------
+def _then_something_happened():
+    eng, _ = make_engine(_script(lines=(LINE, "Again."), extractor=[diff()] * 4),
+                         judge=FakeJudge({"knowledge_channel": "none"}))
+    eng.facts.add_canon("The inn is old.", knowers=[("innkeeper", "told")])
+    line = eng.turn("hello", speakers=["innkeeper"]).utterances[0]
+    eng.turn("*I wait.*", speakers=[])  # the player moved on and the world told more
+    return eng, line
+
+
+def test_the_retroactive_window_closes_with_the_next_turn():
+    eng, line = _then_something_happened()
+    with pytest.raises(InterruptionError):
+        eng.interrupt_retroactive(2)
+    assert eng.log.is_active(line.id)
+
+
+def test_a_challenge_after_the_next_turn_notes_the_error_without_rewinding():
+    eng, line = _then_something_happened()
+    out = eng.challenge_line(line.id, "no")
+    assert out.verdict == "no_channel" and not out.regenerated
+    assert eng.log.is_active(line.id)

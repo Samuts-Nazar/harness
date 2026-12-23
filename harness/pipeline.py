@@ -2459,6 +2459,8 @@ class Engine:
             raise InterruptionError("no NPC utterance to interrupt")
         if last.payload.get("interrupted"):
             raise InterruptionError("this utterance was already interrupted")
+        if (newest := self.last_world_output()) is None or newest.id != last.id:
+            raise InterruptionError("something has happened since this utterance")
         words = last.payload["text"].split()
         if not 0 < after_words < len(words):
             raise InterruptionError("cut point must fall inside the utterance")
@@ -2527,10 +2529,10 @@ class Engine:
                                         "line_event": event_id, "reason": why},
                     witnesses=[], notability=0.1)
         res = Challenge("no_channel", npc=npc, event=event_id, detail=why)
-        last = self.log.last_npc_utterance()
+        last = self.last_world_output()
         if last is None or last.id != event_id:
             self._note("challenge_not_regenerated", event=event_id,
-                       reason="not the last NPC line")
+                       reason="not the last world output")
             return res
         self._regenerate(ev, res, explanation)
         return res
