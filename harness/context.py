@@ -141,6 +141,8 @@ class ContextBuilder:
         # the owner-only details of listed items (condition, notes, power: inventory_meta), by
         # item id; set by the engine. Shown only in the owner's own state lines, never perceived
         self.item_meta: Callable[[], dict[str, Any]] | None = None
+        # set by the engine: what a character perceives with (sight, magic)
+        self.senses: Callable[[str], frozenset[str]] | None = None
         # the player's wishes for the campaign, set at its start (a game package: tone, pace,
         # content limits, notes); shown to the narrator, never above the rules
         self.intent = ""
@@ -540,14 +542,17 @@ class ContextBuilder:
             parts.append("Relevant canon:\n" + "\n".join(f"- {m(f.content)}" for f in canon))
         parts.append(self._scene_header(scene, PLAYER))
         own_meta = self.own_meta()
+        senses = self.senses(PLAYER) if self.senses else frozenset({"sight"})
         state_lines = [
             f"- {self.ref(PLAYER, c)}: {cat}: "
             f"{self.own_item(el, own_meta) if c == PLAYER else item} "
             f"({'observable' if items.is_observable(el, snap) else 'hidden'})"
             for c in scene.present
             for (cat, item), el in snap.get(c, {}).items()
-            if el.aware or c != PLAYER  # the player's narrator does not see what the player's
-        ]                               # character is not aware of (the world judge does)
+            # own state: all he is aware of; others': only what the player character perceives
+            if (el.aware if c == PLAYER
+                else items.is_observable(el, snap) and el.channel in senses)
+        ]
         if state_lines:
             parts.append("Character state:\n" + "\n".join(state_lines))
         if recent:
