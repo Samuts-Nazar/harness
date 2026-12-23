@@ -83,6 +83,16 @@ def knowledge_as_of(canon: Canon, entity: str, as_of: int, *, also: Sequence[str
 
 
 # ---- background knowledge from a life -------------------------------------------------------
+# words that say nothing about what a topic is (and the words of the stored generic record)
+_TOPIC_FILLER = frozenset("the and for with from that this about own life knows their his her its was were "
+                          "are has have who what how про від для що як це його її".split())
+
+
+def same_topic(a: str, b: str) -> bool:
+    """Every meaningful word of the shorter topic occurs in the longer one. Sharing one word
+    ("the", "of the inn") does not make two topics the same."""
+    x, y = _tokens(a) - _TOPIC_FILLER, _tokens(b) - _TOPIC_FILLER
+    return bool(x and y) and (x <= y or y <= x)
 BACKGROUND_Q = ("Would this person plausibly know about the topic from their own ordinary life: what their role, "
                 "years lived, place and standing give them? Answer no if it would be a secret, a private matter of "
                 "other people, or something only an expert elsewhere could know.")
@@ -110,11 +120,10 @@ def background(canon: Canon, character: str, topic: str, *, judge: Judge, as_of:
     record, or the topic in the denied list) so it stays consistent. Canon secrets never come through here:
     if canon holds an event on the topic that the character does not know and that stayed with few people,
     the answer is None without asking."""
-    tt = _tokens(topic)
     for b in stored:
-        if b.character == character and tt & _tokens(b.topic):
+        if b.character == character and same_topic(topic, b.topic):
             return b
-    if any(tt & _tokens(d) for d in denied):
+    if any(same_topic(topic, d) for d in denied):
         return None
     secrets = canon.secrets_about(character, topic, as_of)
     if secrets:   # embedding-near is not enough to block: keep only those a typed check says are the same matter
@@ -353,20 +362,35 @@ class CanonPlay:
         b = background(self.canon, entity, topic, judge=judge, as_of=self.start.to_story_t(eng.scene.time), phrase=phrase,
                        stored=stored, denied=denied)
         if b is None:
-            if not any(_tokens(topic) & _tokens(d) for d in denied):
+            if not any(same_topic(topic, d) for d in denied):
                 self._deny(eng, cid, topic)
             return None
         if b not in stored:
             eng.facts.add_canon(b.text, game_time=eng.scene.time - 1, location=eng.scene.location, notability=0.2,
                                 knowers=[(cid, WITNESSED, OWN_LIFE)])
+            self._remember(eng, cid, topic, b.text)
         return b
 
     def _stored_background(self, eng: "Engine", cid: str, entity: str) -> list[Background]:
+        topics = self._topics(eng, cid)
         out = []
         for f in eng.facts.visible_to(cid, eng.scene.time, store="canon"):
             if any(k.character == cid and k.source == OWN_LIFE for k in f.knowers):
-                out.append(Background(entity, f.content, f.content, OWN_LIFE, f.game_time))
+                # the topic it was judged for (the sentence itself may not name it)
+                asked = topics.get(f.content) or [f.content]
+                out += [Background(entity, t, f.content, OWN_LIFE, f.game_time) for t in asked]
         return out
+
+    def _topics(self, eng: "Engine", cid: str) -> dict[str, list[str]]:
+        r = eng.conn.execute("SELECT value FROM campaign_meta WHERE key=?", (f"background_yes:{cid}",)).fetchone()
+        return json.loads(r["value"]) if r else {}
+
+    def _remember(self, eng: "Engine", cid: str, topic: str, text: str) -> None:
+        d = self._topics(eng, cid)
+        d.setdefault(text, []).append(topic)
+        with eng.conn:
+            eng.conn.execute("INSERT OR REPLACE INTO campaign_meta (key, value) VALUES (?,?)",
+                             (f"background_yes:{cid}", json.dumps(d, ensure_ascii=False)))
 
     def _denied(self, eng: "Engine", cid: str) -> list[str]:
         r = eng.conn.execute("SELECT value FROM campaign_meta WHERE key=?", (f"background_no:{cid}",)).fetchone()

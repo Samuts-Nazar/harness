@@ -18,3 +18,43 @@ def test_a_missing_new_summary_is_not_the_word_none():
                   '{"outcome": "differently", "reason": "r", "new_summary": "  "}'):
         v = judge_event(c, ev, ["x"], judge=lambda p: reply, at_t=0)
         assert v.outcome == "differently" and v.new_summary is None, reply
+
+
+def _engine():
+    from harness.judge import FakeJudge
+    from harness.models import PLAYER, CharacterProfile, Scene
+    from harness.pipeline import Engine, ModelConfig
+    from harness.providers import FakeProvider
+    return Engine(FakeProvider(), [CharacterProfile(PLAYER, "Рагнар", "Мандрівник.")],
+                  Scene("корчма", (PLAYER,), time=0), models=ModelConfig(), judge=FakeJudge({}),
+                  narration="json", record_language=None)
+
+
+def test_life_knowledge_of_one_topic_is_not_returned_for_another():
+    from harness.canon.play import CanonPlay
+    from harness.judge import FakeJudge
+    c, _ = _canon()
+    eng, play = _engine(), CanonPlay.at(c, 3, 19, "place:owl")
+    play.ensure_character(eng, "char:bart")
+    yes = FakeJudge({"background_knowledge": True})
+    first = play.know_from_life(eng, "char:bart", "The price of ale at the inn", yes,
+                                phrase=lambda p: "A barrel costs about the same every autumn.")
+    assert first is not None
+    no = FakeJudge({"background_knowledge": False})
+    assert play.know_from_life(eng, "char:bart", "The siege of the eastern fort", no) is None
+    assert len(no.asked) == 1, "a different topic is its own question"
+    # the same topic is still not asked twice, even though the stored sentence is rephrased
+    again = play.know_from_life(eng, "char:bart", "price of ale", no)
+    assert again is not None and again.text == first.text and len(no.asked) == 1
+
+
+def test_one_no_does_not_silence_every_topic_sharing_a_small_word():
+    from harness.canon.play import CanonPlay
+    from harness.judge import FakeJudge
+    c, _ = _canon()
+    eng, play = _engine(), CanonPlay.at(c, 3, 19, "place:owl")
+    play.ensure_character(eng, "char:bart")
+    assert play.know_from_life(eng, "char:bart", "The siege of the eastern fort",
+                               FakeJudge({"background_knowledge": False})) is None
+    yes = FakeJudge({"background_knowledge": True})
+    assert play.know_from_life(eng, "char:bart", "The harvest in the valley", yes) is not None
