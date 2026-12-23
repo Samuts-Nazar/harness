@@ -38,6 +38,7 @@ from harness import items, readable
 from harness.decisions import full_role
 from harness.judge import FakeJudge, JudgeError
 from harness.models import (
+    NARRATION,
     INTERNAL, INVENTORY, PLAYER, STATE_CHANGE, UTTERANCE,
 )
 from harness.outcome import CampaignEnded
@@ -904,6 +905,7 @@ class GameSoak(Soak):
         text = self.text()
         if not text.strip():
             return
+        old = {e.id for e in self.eng.log.active([NARRATION])}
         g.start_turn(text)
         roll = r.random()
         if roll < 0.35:  # cut in while it runs
@@ -937,6 +939,11 @@ class GameSoak(Soak):
         finally:
             g.set_visible(True)
         self._errors(seq)
+        if roll >= 0.35:  # nobody pressed ✋: every narration was delivered whole
+            short = [e.id for e in self.eng.log.active([NARRATION])
+                     if e.id not in old and e.payload.get("interrupted")]
+            if short:
+                raise Violation(f"narration {short} was kept as cut, but nobody cut it")
 
     def gop_cut(self) -> None:
         g = self.game
