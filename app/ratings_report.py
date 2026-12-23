@@ -20,7 +20,7 @@ from .campaigns import CAMPAIGNS
 def load(root: Path) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for path in sorted(Path(root).glob("*/ratings.jsonl")):
-        for line in path.read_text(encoding="utf-8").splitlines():
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
             try:
                 rec = json.loads(line)
             except ValueError:

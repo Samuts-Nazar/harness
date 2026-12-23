@@ -72,10 +72,13 @@ class InkBook:
         if path is not None and path.exists():
             try:
                 self.inks = {str(k): str(v) for k, v in json.loads(path.read_text()).items()}
-            except (OSError, ValueError):
+            except (OSError, ValueError, AttributeError):  # damaged: inks are assigned anew
                 self.inks = {}
         if salt_file is not None and salt_file.exists():
-            self.salt = salt_file.read_text().strip()
+            try:
+                self.salt = salt_file.read_text().strip()
+            except (OSError, ValueError):
+                pass
         if not self.salt:
             self.salt = secrets.token_hex(16)
             if salt_file is not None:

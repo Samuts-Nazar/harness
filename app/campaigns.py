@@ -192,7 +192,8 @@ class Translator:
         self.labels = []
         try:
             if path is not None:
-                self.cache = json.loads(path.read_text(encoding="utf-8"))
+                got = json.loads(path.read_text(encoding="utf-8"))
+                self.cache = got if isinstance(got, dict) else {}
         except (OSError, ValueError):
             pass
 
@@ -315,7 +316,7 @@ class Campaign:
             if e.type == NARRATION:
                 text = e.payload["text"]
                 cut = cuts.get(str(e.id))
-                if cut and cut[0] == _text_key(text):  # an id can be used again after a rollback
+                if isinstance(cut, list) and len(cut) == 2 and cut[0] == _text_key(text):  # an id can be used again after a rollback
                     text = " ".join(text.split()[: cut[1]])
                     if not text:
                         continue

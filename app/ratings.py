@@ -29,7 +29,8 @@ class RatingBook:
             return list(self._mem)
         out: list[dict[str, Any]] = []
         try:
-            for line in self.path.read_text(encoding="utf-8").splitlines():
+            # a damaged byte spoils its own line only
+            for line in self.path.read_text(encoding="utf-8", errors="replace").splitlines():
                 try:
                     rec = json.loads(line)
                 except ValueError:
@@ -46,7 +47,7 @@ class RatingBook:
 
     def marks(self) -> dict[str, str]:
         """event id (as text) -> "up" | "down"."""
-        return {str(r["event"]): r["rating"] for r in self.all() if "event" in r}
+        return {str(r["event"]): r["rating"] for r in self.all() if "event" in r and "rating" in r}
 
     def put(self, rec: dict[str, Any]) -> None:
         """Store the record; an earlier one for the same line is replaced."""
