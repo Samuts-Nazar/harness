@@ -1697,6 +1697,29 @@ class Engine:
                 result.stop_reason = "interrupted"
                 return
 
+    def _write_line(self, npc: str, text: str, made: list[Event],
+                    leak: Callable[[Event], None], **extra: object) -> Event:
+        """The events of one said NPC line, a new one or a replacement: the utterance (with the
+        spoken part apart when the line has beats), what it used of the hidden layer, the names
+        said aloud, the NPC's own beats as actions. Appended to `made`."""
+        parsed = split_npc_output(text, self._name_words) if self.style is not None else None
+        if parsed is not None and parsed.has_dash:
+            extra = {"speech": parsed.speech, **extra}
+        ev = self._utterance(npc, text, **extra)
+        made.append(ev)
+        leak(ev)
+        # only what is said aloud teaches a name, never the NPC's own beats
+        self._learn_from_speech(
+            ev, npc, parsed.speech if parsed is not None and parsed.has_dash else text)
+        if parsed is not None:  # the NPC's own beats, only the delivered part
+            for beat in parsed.beats:
+                act = self._fix_names(beat_as_action(beat, self.ctx.name(npc),
+                                                     [self.names.label(npc)]), "npc_beat")
+                if act:
+                    made.append(self._event(ACTION_EVENT, [npc], {"text": act, "by": npc},
+                                            notability=0.3, cause_id=ev.id))
+        return ev
+
     def _deliver(self, npc: str, prep: _NpcPrep, text: str, result: "TurnResult",
                  turn_events: list[Event], sources: dict[str, Event],
                  segments: list[tuple[str, str]], handle: InterruptHandle | None,
@@ -1723,26 +1746,9 @@ class Engine:
         sr = run_stream(iter([text]), handle, cb, self.pace)
         if sr.spoken_text.strip():
             self.session_lines.append(sr.spoken_text)
-        parsed = (split_npc_output(sr.spoken_text, self._name_words) if self.style is not None
-                  else None)
-        extra: dict[str, object] = (
-            {"speech": parsed.speech} if parsed is not None and parsed.has_dash else {})
-        ev = self._utterance(npc, sr.spoken_text, interrupted=sr.interrupted, **extra)
-        turn_events.append(ev)
-        self._record_leak(prep.view, ev)
+        ev = self._write_line(npc, sr.spoken_text, turn_events,
+                              lambda e: self._record_leak(prep.view, e), interrupted=sr.interrupted)
         result.utterances.append(ev)
-        # only what is said aloud teaches a name, never the NPC's own beats
-        self._learn_from_speech(
-            ev, npc, parsed.speech if parsed is not None and parsed.has_dash
-            else sr.spoken_text)
-        if parsed is not None:  # the NPC's own beats, only the delivered part
-            for beat in parsed.beats:
-                act = self._fix_names(beat_as_action(beat, self.ctx.name(npc),
-                                                     [self.names.label(npc)]), "npc_beat")
-                if act:
-                    turn_events.append(self._event(
-                        ACTION_EVENT, [npc], {"text": act, "by": npc}, notability=0.3,
-                        cause_id=ev.id))
         if prep.view.examples and copy_overlap(sr.spoken_text, prep.view.examples):
             self._note("portrait_copy", npc=npc, line=sr.spoken_text[:300])
         key = key or npc
@@ -2419,10 +2425,9 @@ class Engine:
         self.log.rollback(last.id, f"retroactive interrupt of {npc}")
         reverted = self._revert_relations(last.id)  # judged again on the kept part
         try:
-            kept = self._utterance(npc, sr.spoken_text, interrupted=True, replaces=last.id)
-            self._carry_leaks(leaks, kept)
+            kept = self._write_line(npc, sr.spoken_text, [], lambda e: self._carry_leaks(leaks, e),
+                                    interrupted=True, replaces=last.id)
             self._record_interruption(kept, sr)
-            self._learn_from_speech(kept, npc, sr.spoken_text)
             try:
                 self._commit(self._extract([(npc, sr.spoken_text)]), {npc: kept})
             except ExtractionRejected:
@@ -2706,10 +2711,10 @@ class Engine:
             self.refresh_memory()
             res.withdrawn = True
             return
-        new = self._utterance(npc, text, replaces=old.id, regenerated=True)
         prep = self._last_prep.get(npc)
-        self._record_leak(prep.view if prep is not None else None, new)
-        self._learn_from_speech(new, npc, text)
+        new = self._write_line(
+            npc, text, [], lambda e: self._record_leak(prep.view if prep is not None else None, e),
+            replaces=old.id, regenerated=True)
         try:
             self._commit(self._extract([(npc, text)]), {npc: new})
         except ExtractionRejected:

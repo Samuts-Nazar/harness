@@ -137,3 +137,25 @@ def test_a_cut_in_while_a_gesture_is_written_writes_no_gesture():
     assert res.interrupted and res.stop_reason == "interrupted"
     assert res.exchange == [] and not [e for e in eng.log.active([ACTION_EVENT])
                                        if e.payload.get("gesture")]
+
+
+# -- a replacement line is written like any line: speech apart, beats as actions ----------------
+BOOK = "— Hm, — Innkeeper glanced at the door. — Ten orens."
+
+
+@pytest.mark.parametrize("replace_it", ["cut", "model_error"])
+def test_a_replacement_line_keeps_its_speech_and_beats(replace_it):
+    import test_style as st
+
+    eng, _ = st.engine({"narrator": ["N."], "extractor": ["none", "manner", diff(), "manner", diff()],
+                        "npc": [BOOK, BOOK]})
+    res = eng.turn("How much?", speakers=["innkeeper"])
+    old = res.utterances[0]
+    if replace_it == "cut":
+        new = eng.interrupt_retroactive(len(BOOK.split()) - 1)
+    else:
+        new = eng.log.get(eng.model_error(old.id, "too cheap").new_event)
+    assert new.payload["speech"].startswith("Hm")
+    mine = [a for a in eng.log.active([ACTION_EVENT]) if a.payload.get("by") == "innkeeper"]
+    assert [a.cause_id for a in mine] == [new.id]
+    assert "glanced at the door" in mine[0].payload["text"]
