@@ -3,6 +3,7 @@ import pytest
 
 from harness.judge import FakeJudge
 from harness.models import ACTION as ACTION_EVENT, INTERRUPTION, PLAYER, SCENE_ENTRY, UTTERANCE, Scene
+from harness.outcome import CHARACTER_DEATH, CampaignEnded
 from harness.pipeline import Engine, ExtractionRejected, InterruptionError
 from harness.player_input import split_input
 from harness.providers import FakeProvider, ProviderError
@@ -310,3 +311,20 @@ def test_removed_lines_leave_the_session_lines():
     with pytest.raises(ExtractionRejected):
         eng.turn("again", speakers=["innkeeper"])
     assert eng.session_lines == ["Four."]
+
+
+# -- a dead character's campaign is read-only --------------------------------------------------
+def test_nothing_is_rewritten_after_the_character_dies():
+    eng, _ = make_engine(_script(lines=(LINE, "Again."), extractor=[diff()] * 2),
+                         judge=FakeJudge({"knowledge_channel": "none"}))
+    eng.facts.add_canon("The inn is old.", knowers=[("innkeeper", "told")])
+    line = eng.turn("hello", speakers=["innkeeper"]).utterances[0]
+    eng._event(CHARACTER_DEATH, [PLAYER], {"text": "The player character dies."})
+    before = [e.id for e in eng.log.active()]
+    out = eng.challenge_line(line.id, "no")
+    assert out.verdict == "no_channel" and not out.regenerated
+    with pytest.raises(CampaignEnded):
+        eng.model_error(line.id, "no")
+    with pytest.raises(CampaignEnded):
+        eng.interrupt_retroactive(2)
+    assert [e.id for e in eng.log.active()] == before

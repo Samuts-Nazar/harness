@@ -423,6 +423,10 @@ class Engine:
         """The player character is dead: the campaign is read-only."""
         return bool(self.log.active([CHARACTER_DEATH]))
 
+    def _refuse_if_ended(self) -> None:
+        if self.ended:
+            raise CampaignEnded("the player character is dead; the campaign is read-only")
+
     def _scene_header_omniscient(self) -> str:
         return self.ctx._scene_header(self.scene)
 
@@ -2461,6 +2465,7 @@ class Engine:
         which words, so we are conservative). Returns the new, truncated utterance event.
         """
         self.settle()  # a pending slow lane must not extract from what is cut away
+        self._refuse_if_ended()
         last = self.log.last_npc_utterance()
         if last is None:
             raise InterruptionError("no NPC utterance to interrupt")
@@ -2532,6 +2537,8 @@ class Engine:
                              public=knowledge.public_channel(self, item),
                              detail=knowledge.detail(self, item))
         # 2. no channel: store the note, regenerate if this is the last NPC line
+        if self.ended:  # read-only: the answer is given, nothing is written
+            return Challenge("no_channel", npc=npc, event=event_id, detail=why)
         self._event(CORRECTION, [npc], {"npc": npc, "line": text, "explanation": explanation,
                                         "line_event": event_id, "reason": why},
                     witnesses=[], notability=0.1)
@@ -2553,6 +2560,7 @@ class Engine:
         if not explanation:
             raise ValueError("a model error needs the player's explanation")
         self.settle()  # as in `interrupt_retroactive`
+        self._refuse_if_ended()
         ev = self.log.get(event_id)
         if not self.log.is_active(event_id):
             raise ValueError("this output is no longer part of the story")
