@@ -1290,6 +1290,8 @@ class Engine:
             ch = StateChange(c, el.category, "remove", el.item, el.observable)
             if cause is None:  # cannot happen for logged state; never invent an orphan removal
                 continue
+            if (el.category, el.item) not in self.live.snapshot().get(c, {}):
+                continue  # it went with its expired container
             self._apply_change(ch, cause)
             out.append(ch)
         self.refresh_memory()

@@ -62,15 +62,23 @@ def _aware(v: "Element | bool") -> bool:
 
 
 def apply(state: State, ch: StateChange) -> None:
-    """Apply a change in place. Assumes it has been checked."""
+    """Apply a change in place. Assumes it has been checked (in a replay of an old log, a change
+    to an element that went with its container is skipped)."""
     elems = state.setdefault(ch.character, {})
     key = (ch.category, ch.item)
     if ch.op == "add":
         elems[key] = Element(ch.category, ch.item, ch.observable, ch.id, ch.location, ch.aware,
                              ch.until, ch.channel)
         return
+    if ch.op != "add" and key not in elems:
+        return
     if ch.op == "remove":
-        del elems[key]
+        gone = [getattr(elems.pop(key), "id", None)]
+        while gone:  # what was inside a container goes with it
+            box = gone.pop()
+            for k in [k for k, e in elems.items()
+                      if box and getattr(e, "location", None) == f"in:{box}"]:
+                gone.append(elems.pop(k).id)
         return
     cur = elems[key]
     if not isinstance(cur, Element):  # a hand-built bool state
