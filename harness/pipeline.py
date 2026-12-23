@@ -1103,7 +1103,8 @@ class Engine:
                     why := self.canon_guard.check(text, "npc_line", prep.npc)) is not None:
                 tried.append((1.0, text))
                 self._note("canon_drift_rejected", npc=prep.npc, text=text, why=why)
-                notes = ["Your line contradicts established canon (" + why[:200] + "). Say something consistent with it."]
+                # never `why`: it quotes canon records the speaker may not know, some still to come
+                notes = ["Your line contradicts what is already established. Say less, or only what you know."]
                 continue
             p = self._suspicion(prep, text, heard)
             if p is None or p < self.npc_reject_p:

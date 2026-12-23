@@ -172,3 +172,33 @@ def test_refine_keeps_the_time_of_something_only_learned_by_a_later_statement(tm
     assert r.con.execute(q, (ids["e3"],)).fetchone()[0] == stated
     r.code_knower_rules()                      # run() applies the code rules again afterwards
     assert r.con.execute(q, (ids["e3"],)).fetchone()[0] == stated
+
+
+def test_a_rejected_npc_line_is_retried_without_the_canon_text():
+    """The guard reads all of canon, also the future and other people's secrets: none of it may
+    reach the speaker's prompt."""
+    from conftest import diff, narr
+    from harness.judge import FakeJudge
+    from harness.models import PLAYER, CharacterProfile, Scene
+    from harness.pipeline import Engine, ModelConfig
+    from harness.providers import FakeProvider
+
+    class Guard:
+        def refresh(self, eng):
+            pass
+
+        def check(self, text, kind, speaker=None):
+            return "contradicts canon: SECRET-OF-THE-ELDER" if "живим" in text else None
+
+    models = ModelConfig()
+    prov = FakeProvider({models.narrator: [narr("Корчмар витирає кухоль.", speakers=["bart"])],
+                         models.npc: ["Мірошника бачили живим.", "Нічого не знаю."],
+                         models.extractor: [diff()]})
+    eng = Engine(prov, [CharacterProfile(PLAYER, "Рагнар", "Мандрівник."), CharacterProfile("bart", "Барт", "Корчмар.")],
+                 Scene("корчма", (PLAYER, "bart"), time=0), models=models, judge=FakeJudge({}),
+                 narration="json", record_language=None, dialogue="classic")
+    eng.canon_guard = Guard()
+    eng.turn("Питаю про мірошника.")
+    assert "canon_drift_rejected" in [n["kind"] for n in eng.devlog]
+    retry = [m for model, m in prov.calls if model == models.npc][1]
+    assert "contradicts" in str(retry) and "SECRET-OF-THE-ELDER" not in str(retry)
