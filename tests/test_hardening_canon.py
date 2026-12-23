@@ -109,3 +109,45 @@ def test_someone_who_learns_an_event_days_later_is_not_told_when_it_happens():
     ev = next(e for e in PlayCanon(play, None).scheduled(0, 10 ** 6) if e.id == str(ids["e4"]))
     assert "yarosh" in ev.knowers and "guards" in ev.knowers
     assert "bart" not in ev.knowers, "he hears of it through the world's news, or not at all"
+
+
+# ---- hand or subagent written JSON with wrong value types -------------------------------------
+def _ingest(tmp_path, entities, window, **extra):
+    import json
+
+    from harness.canon import ingest
+    src = tmp_path / "src.txt"
+    src.write_text("Вигадана розповідь.\nОлеся прийшла до млина на світанку.\n", encoding="utf-8")
+    d = tmp_path / "json"
+    d.mkdir()
+    (d / "entities.json").write_text(json.dumps({"entities": entities}, ensure_ascii=False), encoding="utf-8")
+    (d / "window_1-2.json").write_text(json.dumps(window, ensure_ascii=False), encoding="utf-8")
+    ing = ingest.Ingestor(None, "json", src, tmp_path / "x.db", json_dir=d, first=1, last=2,
+                          chapters=[(1, "A")], log=lambda s: None, **extra)
+    rep = ing.run()
+    return rep, Canon(tmp_path / "x.db")
+
+
+def test_wrong_value_types_in_extraction_json_are_dropped_not_fatal(tmp_path):
+    ents = [{"id": "char:olesia", "name": "Олеся", "aliases": "Леся", "knows": 5, "member_of": 7,
+             "type": ["person"]},
+            {"id": "char:taras", "name": "Тарас", "aliases": 3},
+            {"id": "char:taras", "name": "Тарас", "aliases": [["Тарасик"], "мірошник"]},
+            {"id": "place:mill", "name": "млин"}]
+    good = {"what": "Олеся arrives at the mill.", "ekind": "arrival", "loudness": 0.1, "lines": [2],
+            "quote": "Олеся прийшла до млина",
+            "participants": [{"entity": "char:olesia", "role": "actor"}],
+            "knowers": [{"entity": "char:olesia", "channel": "witnessed"}]}
+    bad = {"what": "Something odd.", "ekind": ["x"], "loudness": [1], "confidence": {}, "lines": 2,
+           "quote": 4, "place": ["place:mill"], "time": {"kind": "day", "day": 1, "part": ["dawn"]},
+           "participants": [{"entity": ["char:olesia"]}, {"entity": "char:olesia", "role": ["actor"]}, 5],
+           "knowers": [{"entity": "char:olesia", "channel": ["told"]},
+                       {"entity": "char:taras", "channel": "told", "source": {"id": "x"}}, {"entity": {}}],
+           "reactions": [{"party": {}}, {"party": "char:taras", "reaction": [], "attitude": []}]}
+    odd = {"what": "Long ago.", "lines": [2], "participants": 4, "knowers": "all", "reactions": 1,
+           "time": {"kind": "before", "years_before": 1e300}}
+    rep, c = _ingest(tmp_path, ents, {"events": [good, bad, odd], "new_entities": []})
+    assert rep["counts"]["canon_event"] == 3 and rep["counts"]["entity"] == 3
+    aliases = {r[0] for r in c.con.execute("SELECT alias FROM canon_alias")}
+    assert "Леся" in aliases and "мірошник" in aliases and "Л" not in aliases
+    assert c.name("char:olesia") == "Олеся"

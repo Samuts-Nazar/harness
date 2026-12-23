@@ -45,6 +45,23 @@ ROLES = {"actor", "target", "victim", "speaker", "listener", "witness", "bystand
 PRESENT_ROLES = {"actor", "target", "victim", "speaker", "listener", "witness"}
 
 
+# the extraction JSON is written by a model or by hand: a value of the wrong type counts as absent
+def _list(x: Any) -> list[Any]:
+    return x if isinstance(x, list) else []
+
+
+def _str(x: Any) -> str | None:
+    return x if isinstance(x, str) else None
+
+
+def _strs(x: Any) -> list[str]:
+    """A list of strings; a single string is one item, not a list of its letters."""
+    return [s for s in ([x] if isinstance(x, str) else _list(x)) if isinstance(s, str)]
+
+
+MAX_STORY = 100_000   # days, and years back: larger numbers are nonsense and overflow the store
+
+
 class TokenSpend(Spend):
     """Spend that also counts tokens and keeps a per-call log."""
 
@@ -67,13 +84,13 @@ def story_minutes(t: dict[str, Any] | None, last: int) -> tuple[int, str, int | 
     if not isinstance(t, dict):
         return last, "unknown", None, None
     kind = t.get("kind")
-    part = t.get("part") if t.get("part") in PARTS else None
-    if kind == "day" and isinstance(t.get("day"), int) and t["day"] >= 1:
+    part = _str(t.get("part")) if _str(t.get("part")) in PARTS else None
+    if kind == "day" and isinstance(t.get("day"), int) and 1 <= t["day"] <= MAX_STORY:
         hour = PARTS.get(part or "", 12)
         return (t["day"] - 1) * 1440 + hour * 60, ("hour" if part else "day"), t["day"], part
     if kind == "before":
         y = t.get("years_before")
-        if isinstance(y, (int, float)) and y >= 0:
+        if isinstance(y, (int, float)) and 0 <= y <= MAX_STORY:
             return -int(y * 525600), "season", None, None
         return -525600, "unknown", None, None
     return last, "unknown", None, None
@@ -143,15 +160,17 @@ class Ingestor:
             self._drop("entity", "bad id or name", where=where, raw=str(e)[:120])
             return
         eid = e["id"]
+        e = {**e, "aliases": _strs(e.get("aliases")), "member_of": _strs(e.get("member_of")),
+             "knows": _list(e.get("knows")), **{k: _str(e.get(k)) for k in ("who", "role", "standing")}}
         typ = TYPE_OF_PREFIX[eid.split(":", 1)[0]]
         if e.get("type") in TYPE_OF_PREFIX.values() and e["type"] != typ:
             typ = e["type"] if e["type"] in ("person", "collective", "place", "item", "creature") else typ
         if eid in self.entities:
             # same id seen again: only merge aliases
             old = self.entities[eid]
-            old["aliases"] = sorted(set(old.get("aliases") or []) | set(e.get("aliases") or []))
+            old["aliases"] = sorted(set(old["aliases"]) | set(e["aliases"]))
             return
-        self.entities[eid] = {**e, "type": typ, "aliases": list(e.get("aliases") or [])}
+        self.entities[eid] = {**e, "type": typ}
 
     def entity_pass(self, paras: list[chunk.Para]) -> None:
         if self.json_dir:
@@ -159,7 +178,7 @@ class Ingestor:
             if not names:
                 self.json_files["missing"].append("entities*.json")
             for n in names:
-                for e in (self._read_json(n, ("entities",)) or {}).get("entities") or []:
+                for e in _list((self._read_json(n, ("entities",)) or {}).get("entities")):
                     self._take_entity(e, n)
             return
         text = "\n".join(f"[L{p.line}] {p.text}" for p in paras)
@@ -168,7 +187,7 @@ class Ingestor:
             obj, fails = extract.ask_json(self.provider, self.model, extract.entity_prompt(text))
             self.stats["format_failures"] += fails
             self._save_raw("entities", obj)
-        for e in obj.get("entities") or []:
+        for e in _list(obj.get("entities")):
             self._take_entity(e, "entity_pass")
 
     def timeline_pass(self, paras: list[chunk.Para]) -> None:
@@ -185,7 +204,7 @@ class Ingestor:
             obj, fails = extract.ask_json(self.provider, self.model, extract2.timeline_prompt(text))
             self.stats["format_failures"] += fails
             self._save_raw("timeline", obj)
-        self.scenes = [s for s in obj.get("scenes") or [] if isinstance(s, dict)
+        self.scenes = [s for s in _list(obj.get("scenes")) if isinstance(s, dict)
                        and isinstance(s.get("from_line"), int) and isinstance(s.get("to_line"), int)]
 
     def _scene_at(self, line: int) -> dict[str, Any] | None:
@@ -223,7 +242,7 @@ class Ingestor:
             t0 = time.time()
             pieces = self._fetch(f"window_{wi:02d}", win, prior)
             for obj, lines in pieces:
-                for e in obj.get("new_entities") or []:
+                for e in _list(obj.get("new_entities")):
                     self._take_entity(e, f"window {wi}")
             n_new = 0
             for obj, lines in pieces:
@@ -259,7 +278,7 @@ class Ingestor:
                 self._drop("file", "window outside the arc", file=name)
                 continue
             covered |= lines
-            for e in obj.get("new_entities") or []:
+            for e in _list(obj.get("new_entities")):
                 self._take_entity(e, name)
             n_new = self._take_events(obj, lines, wi, out, prior)
             self.log(f"  {name}: {n_new} events")
@@ -307,12 +326,12 @@ class Ingestor:
     def _take_events(self, obj: dict[str, Any], lines: set[int], wi: int, out: list[dict[str, Any]],
                      prior: list[str]) -> int:
         n_new = 0
-        for ev in obj.get("events") or []:
+        for ev in _list(obj.get("events")):
             if not isinstance(ev, dict) or not isinstance(ev.get("what"), str) or not ev["what"].strip():
                 self._drop("event", "no text", window=wi)
                 continue
             ev["_window"] = wi
-            ev["_lines_ok"] = sorted(int(x) for x in (ev.get("lines") or [])
+            ev["_lines_ok"] = sorted(int(x) for x in _list(ev.get("lines"))
                                      if isinstance(x, int) and x in lines)
             ev["_win_lines"] = (min(lines), max(lines))
             if self.v2:
@@ -409,7 +428,7 @@ class Ingestor:
             t_from, prec, day, part = story_minutes(ev.get("time"), last_t)
             if prec != "unknown" and ev["time"].get("kind") == "day":
                 last_t = t_from
-            place = ev.get("place") if ev.get("place") in self.entities and \
+            place = ev.get("place") if _str(ev.get("place")) in self.entities and \
                 self.entities[ev["place"]]["type"] == "place" else None
             if ev.get("place") and place is None:
                 flags.append("unknown_place")
@@ -426,18 +445,18 @@ class Ingestor:
                 con.execute("INSERT OR IGNORE INTO canon_evidence VALUES (?,?,?,?)", (rid, pid_by_line[ln], None, None))
             ev["_id"] = rid
             parts_seen: set[tuple[str, str]] = set()
-            for p in ev.get("participants") or []:
-                if not isinstance(p, dict) or p.get("entity") not in self.entities:
+            for p in _list(ev.get("participants")):
+                if not isinstance(p, dict) or _str(p.get("entity")) not in self.entities:
                     self._drop("participant", "unknown entity", event=rid, raw=str(p)[:100])
                     continue
-                role = p.get("role") if p.get("role") in ROLES else "subject"
+                role = p.get("role") if _str(p.get("role")) in ROLES else "subject"
                 if (p["entity"], role) in parts_seen:
                     continue
                 parts_seen.add((p["entity"], role))
                 con.execute("INSERT INTO canon_participant VALUES (?,?,?)", (rid, p["entity"], role))
             known: set[str] = set()
-            for k in ev.get("knowers") or []:
-                if not isinstance(k, dict) or k.get("entity") not in self.entities:
+            for k in _list(ev.get("knowers")):
+                if not isinstance(k, dict) or _str(k.get("entity")) not in self.entities:
                     self._drop("knower", "unknown entity", event=rid, raw=str(k)[:100])
                     continue
                 if k["entity"] in known:
@@ -445,7 +464,7 @@ class Ingestor:
                 if k.get("channel") not in CHANNELS:
                     self._drop("knower", "bad channel", event=rid, raw=str(k)[:100])
                     continue
-                src = k.get("source") if k.get("source") in self.entities else None
+                src = k.get("source") if _str(k.get("source")) in self.entities else None
                 ll = k.get("line") if isinstance(k.get("line"), int) else None
                 if k.get("when"):
                     lt, lp, _, _ = story_minutes(k.get("when"), t_from)
@@ -458,11 +477,11 @@ class Ingestor:
                 con.execute("INSERT INTO canon_knower VALUES (?,?,?,?,?,?,?,?)",
                             (rid, k["entity"], k["channel"], src, max(0, lt - t_from) if lt >= t_from else 0,
                              lt, lp, ll))
-            for r in ev.get("reactions") or []:
-                if not isinstance(r, dict) or r.get("party") not in self.entities:
+            for r in _list(ev.get("reactions")):
+                if not isinstance(r, dict) or _str(r.get("party")) not in self.entities:
                     self._drop("reaction", "unknown party", event=rid, raw=str(r)[:100])
                     continue
-                if r.get("reaction") not in REACTIONS:
+                if _str(r.get("reaction")) not in REACTIONS:
                     self._drop("reaction", "not in closed vocabulary", event=rid, raw=str(r)[:100])
                     continue
                 att = r.get("attitude") if r.get("attitude") in ATTITUDES else None
