@@ -202,3 +202,16 @@ def test_a_rejected_npc_line_is_retried_without_the_canon_text():
     assert "canon_drift_rejected" in [n["kind"] for n in eng.devlog]
     retry = [m for model, m in prov.calls if model == models.npc][1]
     assert "contradicts" in str(retry) and "SECRET-OF-THE-ELDER" not in str(retry)
+
+
+def test_a_mention_is_a_canon_person_only_by_a_form_of_the_whole_word():
+    from harness.canon.play import CanonCast, CanonPlay
+    con, _ = make_store()
+    cast = CanonCast(CanonPlay.at(Canon(con), 3, 19, "place:owl"))
+    # «корчма» is the inn; «корчмар» (Барт) only shares its letters
+    for mention in ("дівчина з корчми", "господиня корчми", "жінка біля корчми"):
+        assert cast.identify(mention) is None, mention
+    for mention, who in [("корчмар", "char:bart"), ("корчмареві", "char:bart"), ("Барту", "char:bart"),
+                         ("Яроша", "char:yarosh"), ("старості", "char:yarosh"), ("Мірка", "char:mirko")]:
+        assert cast.identify(mention) == who, mention
+

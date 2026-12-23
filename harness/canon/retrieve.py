@@ -65,6 +65,12 @@ SEM_BAND = 0.15     # keep events within this distance of the best score
 RARE = 0.25         # a query term is "rare" if it occurs in at most this share of the events
 
 
+def _is_form(word: str, alias: str) -> bool:
+    """`word` is a case form of `alias`: all of the alias but its ending, then a short ending."""
+    cut = 2 if alias.endswith(("ий", "ій")) else 1 if alias[-1] in "аяоеіьй" else 0
+    return word.startswith(alias[:len(alias) - cut]) and len(word) <= len(alias) + 3
+
+
 class Canon:
     def __init__(self, path: str | Path | sqlite3.Connection, embedder: Any = None) -> None:
         self.embedder = embedder
@@ -105,9 +111,11 @@ class Canon:
         except sqlite3.OperationalError:
             return []
 
-    def _mentioned(self, q: str) -> list[str]:
+    def _mentioned(self, q: str, *, whole: bool = False) -> list[str]:
         """Entities whose name or alias starts a word of the question. Persons are resolved before
-        collectives and places: a collective is added only for words no person explained."""
+        collectives and places: a collective is added only for words no person explained.
+        `whole`: only words that are forms of the whole alias (to say who a mention is: «корчми»,
+        the inn, is not «корчмар»); ranking takes the looser match."""
         words = _WORD.findall(q.lower())
         found: dict[str, tuple[int, str]] = {}   # entity -> (rank by type, matched word)
         order = {"person": 0, "creature": 1, "collective": 2, "place": 3, "item": 4}
@@ -117,7 +125,10 @@ class Canon:
                 continue
             stem = al[:-2] if len(al) > 5 else al
             for w in words:
-                if w.startswith(stem) or (len(w) >= 4 and al.startswith(w[:-1] if len(w) > 5 else w) and len(w) >= len(stem) - 1):
+                if whole:
+                    if _is_form(w, al):
+                        found.setdefault(r["entity"], (order.get(r["type"], 5), w))
+                elif w.startswith(stem) or (len(w) >= 4 and al.startswith(w[:-1] if len(w) > 5 else w) and len(w) >= len(stem) - 1):
                     found.setdefault(r["entity"], (order.get(r["type"], 5), w))
         explained = {w for (rk, w) in found.values() if rk == 0}
         out = [e for e, (rk, w) in sorted(found.items(), key=lambda kv: kv[1][0]) if rk == 0 or w not in explained]

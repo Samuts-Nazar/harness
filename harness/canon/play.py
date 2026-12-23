@@ -459,7 +459,7 @@ class CanonCast:
 
     def identify(self, mention: str) -> str | None:
         with self.canon._lock:
-            for ent in self.canon._mentioned(mention):
+            for ent in self.canon._mentioned(mention, whole=True):
                 r = self.canon.con.execute("SELECT type FROM entity WHERE id=?", (ent,)).fetchone()
                 if r is not None and r["type"] == "person":
                     return ent
