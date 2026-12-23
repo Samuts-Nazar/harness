@@ -73,3 +73,38 @@ def test_a_replay_of_a_run_with_a_failed_window_asks_no_model(tmp_path):
     assert first["window_failures"] == 1 and first["counts"]["canon_event"] == 2
     again, prov = run([], replay=True)
     assert prov.calls == [] and again["counts"] == first["counts"]
+
+
+def test_a_canon_name_read_while_other_threads_search_is_the_right_name(tmp_path):
+    """One connection serves the turn and its worker threads; a read outside the lock could get
+    another thread's row, nothing at all, or an error."""
+    import sqlite3
+    import threading
+
+    from canon_fixture import make_store
+    from harness.canon.retrieve import Canon
+    con, _ = make_store()
+    con.commit()
+    copy = sqlite3.connect(tmp_path / "canon.db")
+    con.backup(copy)
+    copy.close()
+    c, wrong = Canon(tmp_path / "canon.db"), []
+
+    def work(read, right, n):
+        for _ in range(n):
+            try:
+                got = read()
+                if right is not None and got != right:
+                    wrong.append(got)
+            except Exception as e:  # noqa: BLE001
+                wrong.append(e)
+
+    names = [threading.Thread(target=work, args=(lambda e=e: c.name(e), c.name(e), 6000))
+             for e in ("char:bart", "char:mirko", "place:owl")]
+    searches = [threading.Thread(target=work, args=(lambda: c.search_unfiltered("мірошника знайшли"),
+                                                    None, 500)) for _ in range(3)]
+    for t in names + searches:
+        t.start()
+    for t in names + searches:
+        t.join()
+    assert wrong == []

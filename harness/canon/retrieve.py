@@ -71,6 +71,29 @@ def _is_form(word: str, alias: str) -> bool:
     return word.startswith(alias[:len(alias) - cut]) and len(word) <= len(alias) + 3
 
 
+class _Rows(list):
+    """The rows of a finished query, read like a cursor."""
+
+    def fetchone(self) -> Any:
+        return self.pop(0) if self else None
+
+    def fetchall(self) -> list[Any]:
+        return list(self)
+
+
+class _SharedConnection(sqlite3.Connection):
+    """One read-only connection for several threads: each query is run and read to its end under
+    a lock, or a thread could get the rows of another one's query."""
+
+    def __init__(self, *a: Any, **kw: Any) -> None:
+        super().__init__(*a, **kw)
+        self._one = threading.Lock()
+
+    def execute(self, *a: Any) -> Any:
+        with self._one:
+            return _Rows(super().execute(*a))
+
+
 class Canon:
     def __init__(self, path: str | Path | sqlite3.Connection, embedder: Any = None) -> None:
         self.embedder = embedder
@@ -81,7 +104,7 @@ class Canon:
             self.con = path
         else:
             self.con = sqlite3.connect(f"{Path(path).absolute().as_uri()}?mode=ro", uri=True,
-                                       check_same_thread=False)
+                                       check_same_thread=False, factory=_SharedConnection)
             self.con.row_factory = sqlite3.Row
 
     # ---- helpers -------------------------------------------------------------------------
