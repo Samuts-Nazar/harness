@@ -34,6 +34,7 @@ from .vocab import ATTITUDES, CHANNELS, PARTS, REACTIONS
 
 PRESENT = {"actor", "target", "victim", "speaker", "listener", "witness"}
 BATCH = 10
+STATED = "stated"   # canon_knower.learned_prec of a row whose time is the later event that shows it
 SYSTEM = ("You work on a canon database for a role-playing game engine, from a Ukrainian translation of a novel. "
           "Use only the text you are given; do not use anything you remember about the books. "
           "Answer with one JSON object and nothing else.")
@@ -315,13 +316,15 @@ class Refiner:
                     continue
                 via = p.get("via") if p.get("via") in self.ents else None
                 learned = max(self._event_t(eid), row["t_from"])
-                self._upsert_knower(ev, p["person"], "heard", via, None, event_id=tgt, learned_t=learned, only_new=True)
+                self._upsert_knower(ev, p["person"], "heard", via, None, event_id=tgt, learned_t=learned, only_new=True,
+                                    prec=STATED)
 
     def _event_t(self, eid: int) -> int:
         return self.con.execute("SELECT t_from FROM record WHERE id=?", (eid,)).fetchone()[0]
 
     def _upsert_knower(self, ev: dict[str, Any], entity: str, channel: str, source: str | None, line: int | None,
-                       *, event_id: int | None = None, learned_t: int | None = None, only_new: bool = False) -> None:
+                       *, event_id: int | None = None, learned_t: int | None = None, only_new: bool = False,
+                       prec: str = "day") -> None:
         eid = event_id or ev["id"]
         t = self._event_t(eid)
         if learned_t is None:
@@ -333,7 +336,7 @@ class Refiner:
         if old and only_new:
             return
         self.con.execute("INSERT OR REPLACE INTO canon_knower VALUES (?,?,?,?,?,?,?,?)",
-                         (eid, entity, channel, source, max(0, learned_t - t), learned_t, "day", line))
+                         (eid, entity, channel, source, max(0, learned_t - t), learned_t, prec, line))
 
     def code_knower_rules(self) -> dict[str, int]:
         """Deterministic part: present participants are knowers; tellers are not witnesses; learned_t from scenes."""
@@ -366,6 +369,8 @@ class Refiner:
         # learned_t from the scene at the line (or the event itself)
         for ev in self.events():
             for k in ev["know"]:
+                if k["learned_prec"] == STATED:
+                    continue      # learned when a later event states it, not at a line of this one
                 if k["channel"] in ("told", "heard", "hearsay", "read", "inferred"):
                     lt = self.time_at_line(self.learn_line(ev, k["learned_line"]))
                     if lt is not None:

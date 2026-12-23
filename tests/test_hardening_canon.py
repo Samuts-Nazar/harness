@@ -151,3 +151,24 @@ def test_wrong_value_types_in_extraction_json_are_dropped_not_fatal(tmp_path):
     aliases = {r[0] for r in c.con.execute("SELECT alias FROM canon_alias")}
     assert "Леся" in aliases and "мірошник" in aliases and "Л" not in aliases
     assert c.name("char:olesia") == "Олеся"
+
+
+# ---- second ingestion stage -------------------------------------------------------------------
+def test_refine_keeps_the_time_of_something_only_learned_by_a_later_statement(tmp_path):
+    from harness.canon.chunk import Para
+    from harness.canon.refine import Refiner
+    from harness.canon.timeline import Scene
+    con, ids = make_store(tmp_path / "src.db")
+    con.close()
+    r = Refiner(None, "m", tmp_path / "src.db", tmp_path / "out.db", [Para(1, "Вигадано.", 0, "c")],
+                [Scene(1, 1, 1, 1, "noon", None)], raw_dir=tmp_path / "raw", log=lambda s: None)
+    r.code_knower_rules()
+    batch = [e for e in r.events() if e["id"] == ids["e4"]]
+    # in e4 somebody states what happened in e3, which Барт did not see
+    r._apply_knowers(batch, {"events": [{"id": ids["e4"], "presupposes": [
+        {"event": ids["e3"], "person": "char:bart", "via": "char:yarosh"}]}]})
+    q = "SELECT learned_t FROM canon_knower WHERE event_id=? AND entity='char:bart'"
+    stated = r._event_t(ids["e4"])
+    assert r.con.execute(q, (ids["e3"],)).fetchone()[0] == stated
+    r.code_knower_rules()                      # run() applies the code rules again afterwards
+    assert r.con.execute(q, (ids["e3"],)).fetchone()[0] == stated
