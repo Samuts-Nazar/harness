@@ -15,7 +15,8 @@ import yaml
 WORLDS = Path(__file__).resolve().parents[1] / "worlds"
 RUNGS = ("stranger", "client", "ally", "close", "lover", "rival", "enemy", "subordinate")
 LADDER = ("stranger", "client", "ally", "close", "lover")
-WHEN_KEYS = ("power", "audience", "stakes")
+WHEN_VALUES = {"power": ("self", "other", "even"), "audience": (True, False),
+               "stakes": ("low", "high", "mortal")}
 SENSES = ("sight", "magic")  # what a character can perceive with
 MAX_WORDS = 260
 MAX_EXAMPLES = 2
@@ -106,8 +107,11 @@ def _stance(path, d, i):
     for r in rung:
         _rung(path, r, w + "rung")
     when = d.get("when") or {}
-    if not isinstance(when, dict) or set(when) - set(WHEN_KEYS):
-        raise PortraitError(path, w + "when", f"keys must be among {WHEN_KEYS}")
+    if not isinstance(when, dict) or set(when) - set(WHEN_VALUES):
+        raise PortraitError(path, w + "when", f"keys must be among {tuple(WHEN_VALUES)}")
+    for k, v in when.items():  # a value nothing produces: the stance could never be chosen
+        if v not in WHEN_VALUES[k]:
+            raise PortraitError(path, w + f"when.{k}", f"must be one of {WHEN_VALUES[k]}")
     tail = d.get("tail") or ""
     if not isinstance(tail, str):
         raise PortraitError(path, w + "tail", "wrong type")
@@ -119,6 +123,8 @@ def _stance(path, d, i):
 def _switch(path, d, i):
     w = f"switches[{i}]."
     nums = (int, float)
+    if not isinstance(d, dict):
+        raise PortraitError(path, f"switches[{i}]", "must be a mapping")
     note = d.get("note") or ""
     return Switch(_req(path, d, "id", str, w), _req(path, d, "trigger", str, w),
                   float(_req(path, d, "warmth", nums, w)), float(_req(path, d, "trust", nums, w)),
