@@ -517,8 +517,9 @@ class Checker:
             return "extractor"
         return None
 
-    def allowed(self, eng: Engine) -> dict[str, set[str]]:
-        """Token -> who has a channel to it now."""
+    def allowed(self, eng: Engine, since: int | None = None) -> dict[str, set[str]]:
+        """Token -> who has a channel to it now. `since`: what a fact's knower learned after that
+        event counts too, even if the turn failed afterwards (the prompt was built before)."""
         m = self.s.markers
         out: dict[str, set[str]] = {t: set(v) for t, v in m.static.items()}
 
@@ -547,7 +548,8 @@ class Checker:
             if MARK.search(r["content"]):
                 who = {k[0] for k in eng.conn.execute(
                     "SELECT character FROM fact_knowers WHERE fact_id=? AND (event_id IS NULL OR "
-                    "event_id NOT IN (SELECT event_id FROM rollbacks))", (r["id"],))}
+                    "event_id NOT IN (SELECT event_id FROM rollbacks) OR event_id>?)",
+                    (r["id"], 10**18 if since is None else since))}
                 if not eng.conn.execute("SELECT 1 FROM fact_knowers WHERE fact_id=?",
                                         (r["id"],)).fetchone():
                     who = {PLAYER}  # narrator-only scenery: nobody's knowledge
@@ -561,7 +563,7 @@ class Checker:
             "SELECT payload FROM events WHERE type='name_learned' AND id>?", (first_event,))
             for p in [json.loads(r["payload"])]}
         m = self.s.markers
-        allowed = self.allowed(eng)
+        allowed = self.allowed(eng, first_event)
         prompts = self.s.provider.prompts[self.scanned:]
         self.scanned = len(self.s.provider.prompts)
         heard_by: dict[str, str] = {}

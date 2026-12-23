@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from typing import Any, Callable, Iterable
+import threading
+from contextlib import contextmanager
+from typing import Any, Callable, Iterable, Iterator
 
 from .models import ACTION, Event, NARRATION, PLAYER, UTTERANCE
 
@@ -27,6 +29,28 @@ class EventLog:
         self.conn = conn
         self.observers: list[Callable[[Event], None]] = []
         self._decoded: dict[int, Event] = {}  # a row never changes: decode it once
+        self._reads = threading.local()  # what `frozen` has read, per thread
+
+    @contextmanager
+    def frozen(self) -> Iterator[None]:
+        """For a block that only reads (no append, no rollback): each question to the log is
+        asked of the database once by this thread. The events returned are shared, not copies."""
+        if getattr(self._reads, "seen", None) is not None:
+            yield
+            return
+        self._reads.seen = {}
+        try:
+            yield
+        finally:
+            self._reads.seen = None
+
+    def _once(self, key: Any, ask: Callable[[], Any]) -> Any:
+        seen = getattr(self._reads, "seen", None)
+        if seen is None:
+            return ask()
+        if key not in seen:
+            seen[key] = ask()
+        return seen[key]
 
     def _event(self, r: sqlite3.Row) -> Event:
         e = self._decoded.get(r["id"])
@@ -90,6 +114,12 @@ class EventLog:
     def active(
         self, types: Iterable[str] | None = None, up_to_time: int | None = None
     ) -> list[Event]:
+        if types is not None:
+            types = tuple(types)
+        return list(self._once(("active", types, up_to_time),
+                               lambda: self._active(types, up_to_time)))
+
+    def _active(self, types: tuple[str, ...] | None, up_to_time: int | None) -> list[Event]:
         sql = "SELECT * FROM events WHERE id NOT IN (SELECT event_id FROM rollbacks)"
         args: list[Any] = []
         if types is not None:

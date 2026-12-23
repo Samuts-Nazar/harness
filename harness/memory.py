@@ -89,6 +89,10 @@ class MemoryWriter:
         return f"[[{slug(cid)}|{self.name(cid)}]]"
 
     def regenerate(self, at_time: int) -> list[Path]:
+        with self.log.frozen():  # one read of the log for all the files
+            return self._regenerate(at_time)
+
+    def _regenerate(self, at_time: int) -> list[Path]:
         for sub in ("characters", "places", "events"):
             d = self.root / sub
             d.mkdir(parents=True, exist_ok=True)
@@ -103,16 +107,16 @@ class MemoryWriter:
             p = self.root / "characters" / f"{slug(cid)}.md"
             p.write_text(text)
             written.append(p)
+        live = {e.id: e for e in self.log.active()}
         for eid in sorted(event_ids):
-            if self.log.is_active(eid):
-                ev = self.log.get(eid)
+            if ev := live.get(eid):
                 places.add(ev.location)
                 p = self.root / "events" / f"event-{eid}.md"
                 p.write_text(self._event_md(ev))
                 written.append(p)
         for loc in sorted(places):
             p = self.root / "places" / f"place-{slug(loc)}.md"
-            p.write_text(self._place_md(loc, event_ids))
+            p.write_text(self._place_md(loc, event_ids, live))
             written.append(p)
         return written
 
@@ -182,9 +186,9 @@ class MemoryWriter:
             out += ["", f"> {text}"]
         return "\n".join(out) + "\n"
 
-    def _place_md(self, loc: str, event_ids: set[int]) -> str:
+    def _place_md(self, loc: str, event_ids: set[int], live: Mapping[int, Event]) -> str:
         out = [f"# {loc}", "", "## Events here"]
         here = [eid for eid in sorted(event_ids)
-                if self.log.is_active(eid) and self.log.get(eid).location == loc]
+                if eid in live and live[eid].location == loc]
         out += [f"- {self._ev_link(e)}" for e in here] or ["- (none)"]
         return "\n".join(out) + "\n"
