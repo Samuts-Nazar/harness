@@ -1,0 +1,80 @@
+"""Third hardening round: what fails after the player is free never costs the turn or the final
+screen; the saved game survives a stop and a damaged file."""
+from __future__ import annotations
+
+import pytest
+
+from app.stacks import FakeUk, fake_stack
+from app.tests.test_app import _no_local_character_file, make  # noqa: F401 - autouse fixture
+from harness.outcome import CHARACTER_DEATH
+from harness.providers import ProviderError
+
+
+def _types(g):
+    return [e["type"] for e in g.events_after(0) if e["type"] in (
+        "turn_done", "settled", "ended", "error", "retract", "suggestions")]
+
+
+def _boom(*_a, **_k):
+    raise RuntimeError("no view")
+
+
+def _play(g, text="Привіт."):
+    g.start_turn(text)
+    g.wait_idle()
+
+
+@pytest.mark.parametrize("view", ["_compute_panel", "_compute_cast", "_compute_known",
+                                  "_save_debug"])
+def test_a_view_that_fails_after_the_turn_was_told_still_settles_it(monkeypatch, view):
+    g = make()
+    _play(g)
+    monkeypatch.setattr(g, view, _boom)
+    if view == "_compute_cast":  # it also names a new speaker while the turn runs: not this case
+        monkeypatch.setattr(g, "_note_speaker", lambda cid: g.camp.tok(cid))
+    mark = g.seq
+    _play(g, "Ще раз.")
+    got = [e for e in g.events_after(mark) if e["type"] in ("settled", "error", "retract")]
+    assert [e["type"] for e in got] == ["settled"] and got[0]["panel"]["chips"]
+
+
+def test_the_final_screen_comes_even_when_a_view_fails(monkeypatch):
+    g = make()
+    settle = g.eng.settle
+
+    def dies():
+        done = settle()
+        if done:  # the slow lane of this turn
+            g.eng._event(CHARACTER_DEATH, ["player"], {"text": "Рагнар dies: впав."})
+        return done
+
+    monkeypatch.setattr(g.eng, "settle", dies)
+    monkeypatch.setattr(g, "_compute_known", _boom)
+    _play(g)
+    assert _types(g)[-2:] == ["settled", "ended"]
+    assert g.events_after(0)[-1]["chronicle"][-1]["kind"] == "death"
+
+
+def test_a_correction_that_was_made_is_not_reported_as_failed_when_a_view_fails(monkeypatch):
+    g = make()
+    _play(g)
+    line = g.transcript[-1]
+    monkeypatch.setattr(g, "_compute_known", _boom)
+    out = g.model_error(line["event"], "занадто довго")
+    assert out["regenerated"] and g.transcript[-1]["event"] == out["new_event"]
+
+
+@pytest.mark.parametrize("role", ["translate", "turn assistant"])
+def test_an_unavailable_translator_or_assistant_costs_nothing(role):
+    class Down(FakeUk):
+        def complete(self, model, messages):
+            if role in messages[0]["content"]:
+                raise ProviderError("down")
+            return super().complete(model, messages)
+
+    stack = fake_stack()
+    stack.provider = Down()
+    g = make(stack=stack)
+    _play(g)
+    assert _types(g)[:2] == ["turn_done", "settled"] and "error" not in _types(g)
+    assert g.panel()["chips"] and [t["kind"] for t in g.transcript][-1] == "npc"

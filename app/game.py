@@ -538,9 +538,19 @@ class Game:
         """Panel, cast and what the character knows about each person. Reads the database and
         may call the translator: only on the thread that is the database's user, without the
         lock (so the stream and the other requests keep answering)."""
-        panel = self._compute_panel()
-        cast = self._compute_cast()
-        return panel, cast, self._compute_known(cast)
+        panel = self._or(self._compute_panel, self._panel)
+        cast = self._or(self._compute_cast, self._cast)
+        return panel, cast, self._or(lambda: self._compute_known(cast), self._known)
+
+    @staticmethod
+    def _or(make: Callable[[], Any], last: Any) -> Any:
+        """`make()`, or `last` when it fails: the turn or correction is done by then, and what is
+        shown beside it must not take it (or the final screen) from the player."""
+        try:
+            return make()
+        except Exception:  # noqa: BLE001
+            logging.getLogger(__name__).exception("a view could not be made")
+            return last
 
     def _claim(self, wait: float = 60.0, check_ended: bool = True) -> None:
         """Take the engine for a correction. Busy while a turn is being told or another
@@ -895,22 +905,26 @@ class Game:
         with self.lock:
             if failure is not None:
                 del self.transcript[len(self.transcript) - len(entries):]
-                self._save_debug(marks, new_events, t0, first_word, error=repr(failure)[:300])
-                self._people_as_before(met)
+                self._or(lambda: self._save_debug(marks, new_events, t0, first_word,
+                                                  error=repr(failure)[:300]), None)
+                self._or(lambda: self._people_as_before(met), None)
                 self._emit("retract", message=explain(failure), text=text, clock=self.clock())
                 return
-            kept = [e for e in new_events if eng.log.is_active(e["id"])]  # not a draft or a cut
-            self._save_debug(marks, kept, t0, first_word, report=eng.reports[-1],
-                             fast_s=fast_s, waited=waited)
-            if world is not None:
-                self.debug = {**self.debug, "world": world.report(since)}
+
+            def debug_view() -> None:
+                kept = [e for e in new_events if eng.log.is_active(e["id"])]  # no draft, no cut
+                self._save_debug(marks, kept, t0, first_word, report=eng.reports[-1],
+                                 fast_s=fast_s, waited=waited)
+                if world is not None:
+                    self.debug = {**self.debug, "world": world.report(since)}
+            self._or(debug_view, None)
         # this thread is the database's only user until it ends: the views (one translator call
         # each), the chronicle and the assistant's context are made without the lock, so the
         # stream and the other requests keep answering meanwhile
         panel, cast, known = self._views()  # labels may have changed: a name was learned
         turn = getattr(self._tl, "turn", None)
         ended = eng.ended
-        chron = self.chronicle() if ended else None
+        chron = self._or(self.chronicle, []) if ended else None
         ctx = None if ended else self._assistant_context(turn)
         with self.lock:
             self._ended = ended
