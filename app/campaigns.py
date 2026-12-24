@@ -35,8 +35,10 @@ from .inks import InkBook, token_for
 from harness.style import Style
 
 ROOT = Path(__file__).resolve().parent.parent
-DATA_FILE = ROOT / "data" / "Ragnar.md"  # local, never committed
-CAMPAIGNS = ROOT / "campaigns"  # git-ignored
+# what the player keeps; the installed app (app/window.py) points it to the user's own folder
+HOME = Path(os.environ.get("HARNESS_HOME") or ROOT)
+DATA_FILE = HOME / "data" / "Ragnar.md"  # local, never committed
+CAMPAIGNS = HOME / "campaigns"  # git-ignored
 PLACEHOLDER = "Молодий мандрівник, що сидить у кутку корчми, спиною до стіни."
 PLAYER_LOOK = "молодий незнайомець із мечем"  # until the character file says more
 HORST_LOOK, ELZA_LOOK = "кремезний сивий чоловік", "жінка в темній хустці"

@@ -1,4 +1,4 @@
-"""Run the app (Windows: start.bat):  python -m app [--live | --local] [--host 0.0.0.0] [--port 8765]
+"""Run the app in a browser (in its own window: python -m app.window):  python -m app [--live | --local] [--host 0.0.0.0] [--port 8765]
 
 --local plays every role on a local llama.cpp server (start it first: docs/local-llm.md); no key,
 no network, no cost:  python -m app --local [--local-url URL] [--local-model NAME]"""
@@ -72,12 +72,8 @@ def make_stack(a: argparse.Namespace) -> campaigns.Stack:
     return live_stack(a.budget) if a.live else fake_stack()
 
 
-def main(argv: list[str] | None = None) -> None:
-    a = parse_args(argv)
-    for out in (sys.stdout, sys.stderr):  # a console without Ukrainian letters must not stop the game
-        if hasattr(out, "reconfigure"):
-            out.reconfigure(errors="replace")
-
+def make_game(a: argparse.Namespace) -> Game:
+    """The game these arguments ask for (also used by the window: app/window.py)."""
     campaigns.DIALOGUE = a.dialogue  # read when a campaign is opened
     stack = make_stack(a)
     root = a.campaigns or CAMPAIGNS
@@ -89,7 +85,7 @@ def main(argv: list[str] | None = None) -> None:
     from . import newgame
     # a campaign started from a game package ("Нова гра з файлу") continues as such after a restart
     try:
-        game = Game(newgame.opener(stack, root=root, fallback=opener, canon_db=a.canon),
+        return Game(newgame.opener(stack, root=root, fallback=opener, canon_db=a.canon),
                     pace=a.pace,
                     open_package=lambda pkg: newgame.open_package(stack, pkg, root=root,
                                                                   canon_db=a.canon))
@@ -99,6 +95,15 @@ def main(argv: list[str] | None = None) -> None:
             "Файл не змінено. Поверніть його з резервної копії або почніть нову гру: заберіть "
             f"{Path(root) / 'current.txt'} (стара гра лишиться у своїй теці) чи вкажіть іншу "
             "теку через --campaigns.") from None
+
+
+def main(argv: list[str] | None = None) -> None:
+    a = parse_args(argv)
+    for out in (sys.stdout, sys.stderr):  # a console without Ukrainian letters must not stop the game
+        if hasattr(out, "reconfigure"):
+            out.reconfigure(errors="replace")
+
+    game = make_game(a)
     label = ("LIVE (spends money, cap $%.2f)" % a.budget if a.live else
              f"LOCAL ({a.local_model} at {a.local_url})" if a.local else "offline fake")
     print(f"[mode: {label}]")

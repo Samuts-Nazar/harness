@@ -5,3 +5,4 @@ PyYAML>=6.0
 starlette>=0.37
 uvicorn>=0.30
 pytest>=8
+pywebview>=6; sys_platform == "win32"  # the app window (python -m app.window)

@@ -1,0 +1,50 @@
+# Tests on Windows and builds the installer: Actions > Windows app > the latest run > Artifacts
+name: Windows app
+on:
+  push:
+    branches: [main, "claude/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tests through run.bat, as on a player's computer
+        shell: cmd
+        run: call run.bat -m pytest -q
+  app:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt pyinstaller pillow playwright
+      - run: pyinstaller --noconfirm packaging/harness.spec
+      - run: iscc /Qp /DAppVersion=0.1.${{ github.run_number }} packaging\installer.iss
+      - name: Install
+        shell: pwsh
+        run: Start-Process dist\Harness-Setup.exe -ArgumentList "/VERYSILENT" -Wait
+      - name: Play
+        run: python packaging/smoke.py "$env:LOCALAPPDATA/Programs/Harness/Harness.exe" smoke
+        env:
+          PYTHONUTF8: "1"
+      - if: always()
+        shell: pwsh
+        run: Get-Content "$env:LOCALAPPDATA/Harness/app.log" -ErrorAction SilentlyContinue
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: smoke
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Harness-Setup
+          path: dist/Harness-Setup.exe
