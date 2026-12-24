@@ -182,14 +182,16 @@ class Glossary:
 
     # -- prompts ----------------------------------------------------------------------------
     def relevant(self, text: str, extra: Iterable[str] = ()) -> list[Entry]:
-        """Entries whose canonical form, stem or variants occur in `text` (or in `extra`)."""
+        """Entries whose canonical form, stem or variants occur in `text` (or in `extra`), from the
+        start of a word; a Latin form only as a whole word ("register" is not Regis)."""
         hay = text.lower() + "\n" + "\n".join(x.lower() for x in extra)
         out = []
         for e in self.entries:
             if not e.proper:
                 continue
-            keys = [e.base, e.canonical, *e.latin, *e.wrong]
-            if any(k.lower() in hay for k in keys if k):
+            keys = [(k.lower(), "") for k in (e.base, e.canonical, *e.wrong) if k]
+            keys += [(k.lower(), rf"(?:['\u2019]s)?(?!{_WORD})") for k in e.latin if k]
+            if any(k in hay and re.search(rf"(?<!{_WORD}){re.escape(k)}{end}", hay) for k, end in keys):
                 out.append(e)
         return out
 

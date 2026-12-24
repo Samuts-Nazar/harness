@@ -164,3 +164,25 @@ def test_a_name_already_in_guillemets_is_not_quoted_twice():
 
 def test_wrong_stems_keep_their_case_endings_in_the_canon_entries_too():
     assert G.apply("Геральта, Фолтестом, Візіміра") == "Ґеральта, Фольтестом, Визіміра"
+
+
+def test_a_name_inside_another_word_is_not_a_mention():
+    """«register» in the style rules put Regis on the name list of every prompt."""
+    g = Glossary.for_world("witcher")
+    names = lambda t: [e.canonical for e in g.relevant(t)]  # noqa: E731
+    assert names("everyone speaking in one register") == []
+    assert names("Regis came in") == names("Regis's hut") == names("Кажуть про Регіса.") == ["Регіс"]
+    assert names("Він бачив Ґеральта.") == ["Ґеральт"]
+
+
+def test_an_npc_prompt_offers_no_name_from_the_style_rules():
+    from app.stacks import fake_stack
+    from harness.evalkit import moments
+
+    m = next(m for m in moments.MOMENTS if m.id == "room_offer")
+    eng = moments.build(fake_stack(), m)
+    try:
+        text = "\n".join(x["content"] for x in eng.ctx.character_view("horst", eng.scene).messages())
+    finally:
+        eng.close()
+    assert "Горст; Ельза." in text and "Регіс" not in text
