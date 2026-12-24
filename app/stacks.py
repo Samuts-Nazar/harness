@@ -6,6 +6,7 @@ import json
 import os
 import re
 import threading
+from dataclasses import replace
 
 from harness.judge import (
     DecisionJudge, EscalatingJudge, FakeJudge, FallbackJudge, LLMJudge,
@@ -223,9 +224,10 @@ def fake_stack() -> Stack:
     return Stack(FakeUk(), fake_judge(), ModelConfig("narrator", "npc", "extractor", "judge"))
 
 
-def live_stack(budget: float = 0.25) -> Stack:
+def live_stack(budget: float = 0.25, writer: str | None = None) -> Stack:
     """The defaults of harness/policy.py (task 9): luna narrator and NPC, deepseek extractor,
-    d1-ultra first judge (pplx-decider as its fallback), luna as the escalation judge."""
+    d1-ultra first judge (pplx-decider as its fallback), luna as the escalation judge.
+    `writer`: another model for everything the player reads (narrator, NPCs, suggestions)."""
     from dotenv import load_dotenv
 
     load_dotenv()  # network and secrets only with --live; the key is never printed
@@ -239,6 +241,8 @@ def live_stack(budget: float = 0.25) -> Stack:
     # prompt cache of the long, stable prompt prefix is hit (task 19)
     provider = OpenRouterProvider(key, spend=spend, session_id=f"harness-{uuid.uuid4().hex[:16]}")
     models = ModelConfig.live()
+    if writer:
+        models = replace(models, narrator=writer, npc=writer, assistant=writer, reader_fallback=writer)
     first = FallbackJudge(DecisionJudge(key, DEFAULT_JUDGE_FIRST, spend=spend),
                           DecisionJudge(key, FALLBACKS["judge_first"], spend=spend))
     judge = EscalatingJudge(first, LLMJudge(provider, models.judge, models.judge_fallback))

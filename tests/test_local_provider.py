@@ -33,7 +33,8 @@ def test_request_body_has_no_openrouter_fields_and_no_key():
     body = json.loads(seen[0].content)
     assert str(seen[0].url) == LOCAL_URL
     assert "authorization" not in seen[0].headers
-    assert set(body) == {"model", "messages", "temperature"}
+    assert set(body) == {"model", "messages", "temperature", "chat_template_kwargs"}
+    assert body["chat_template_kwargs"] == {"enable_thinking": False}
     assert body["temperature"] == 0.8  # creative role
     assert json.loads(seen[1].content)["temperature"] < 0.8  # a narrow judgment: steadier
     assert p.spend.total == 0 and p.spend.calls == 2

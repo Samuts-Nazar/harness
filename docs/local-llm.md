@@ -36,3 +36,15 @@ package and the campaign stay on this machine (`campaigns/`, git-ignored).
 
 Measured check (4 turns through `app.game.Game`): `experiments/local_live_check.py [PACKAGE] [OUT]`,
 summary in `reports/local/SUMMARY.md`.
+
+## PolyStrata (Windows, Linux)
+
+[PolyStrata](https://github.com/simplexai-labs/PolyStrata) runs Gemma 4 26B-A4B and Qwen4-35B-A3B on an 8 GB
+NVIDIA card. Its own figures for Gemma on an RTX 4070 Laptop: writes 85-104 tokens/s, reads prompts at about
+2,150 tokens/s (llama.cpp here: 27 and 190-300). Not measured with this game yet. In its folder on Windows:
+
+    START-HERE.bat --family gemma4 --model QAT-UD-Q4_K_XL
+
+Then in the app: «Грати на своїй моделі», address http://127.0.0.1:8080. The app takes the loaded model from
+`/v1/models`. Every request asks for no hidden thinking (`chat_template_kwargs.enable_thinking: false`): Qwen
+there thinks at the highest level by default.

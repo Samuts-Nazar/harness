@@ -23,7 +23,8 @@
   input, select { width: 100%; min-height: var(--tap); padding: 0 12px; border: 1px solid var(--line2); border-radius: 10px; background: var(--paper); color: var(--ink); font: 400 16px/1.4 var(--sans); }
   .hint { margin: 8px 0 14px; color: var(--muted); font-size: 14px; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; }
-  .limit { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 18px 0 0; }
+  .limit { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 0 0; }
+  .part { margin: 24px 0 0; color: var(--muted); font-size: 15px; }
   .limit label { margin: 0; } .limit select { width: auto; }
   .link { min-height: var(--tap); color: var(--soft); font-size: 15px; text-decoration: underline; text-underline-offset: 3px; }
   #msg { min-height: 24px; margin-top: 14px; color: var(--soft); white-space: pre-line; }
@@ -52,7 +53,16 @@
     <p class="hint">Ключ зберігається лише на цьому комп'ютері, у файлі .env, і надсилається тільки до OpenRouter.</p>
     <div class="row"><button class="btn primary" type="submit">Зберегти й грати</button><button id="keyNo" class="btn ghost" type="button">Скасувати</button></div>
   </form>
+  <button id="local" class="mode" type="button"><b>Грати на своїй моделі</b><small>Безкоштовно, на цьому комп'ютері: PolyStrata, llama.cpp та інші з OpenAI API.</small></button>
+  <form id="localForm" hidden>
+    <label for="address">Адреса локальної моделі</label>
+    <input id="address" type="text" inputmode="url" autocomplete="off" spellcheck="false">
+    <p class="hint">Спершу запустіть модель. PolyStrata зазвичай відповідає на http://127.0.0.1:8080.</p>
+    <div class="row"><button class="btn primary" type="submit">Грати</button><button id="localNo" class="btn ghost" type="button">Скасувати</button></div>
+  </form>
   <button id="demo" class="mode" type="button"><b id="demoName">Спробувати без ключа</b><small>Безкоштовно й без інтернету. Відповіді підготовлені заздалегідь.</small></button>
+  <h2 class="part">Для гри через OpenRouter</h2>
+  <div class="limit"><label for="writer">Хто пише історію</label><select id="writer"></select></div>
   <div class="limit"><label for="budget">Межа витрат за один запуск</label>
     <select id="budget"><option value="0.25">0,25 $</option><option value="0.5">0,50 $</option><option value="1">1 $</option><option value="2">2 $</option></select></div>
   <button id="change" class="link" type="button" hidden>Змінити ключ</button>

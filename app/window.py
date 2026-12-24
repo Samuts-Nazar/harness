@@ -51,6 +51,10 @@ from .server import STATIC, create_app, json_object  # noqa: E402
 PORT = 8765  # always the same one: the page keeps the palette and the text size per address
 KEY = "OPENROUTER_API_KEY"
 BUDGETS = (0.25, 0.5, 1.0, 2.0)
+# who writes the story, first is the default here; prices USD per million tokens, 2026-12-24
+WRITERS = (("google/gemma-4-26b-a4b-it", "Gemma 4 26B (MoE)"), ("google/gemma-4-31b-it", "Gemma 4 31B"),
+           ("deepseek/deepseek-v4.1-flash-1214", "DeepSeek V4.1 Flash"))
+LOCAL = "http://127.0.0.1:8080"  # PolyStrata's own default address
 KEY_URL = "https://openrouter.ai/api/v1/auth/key"  # free: says whether the key works
 
 
@@ -65,12 +69,35 @@ def check_key(key: str) -> str | None:
     return None if r.status_code == 200 else f"OpenRouter зараз не відповідає (код {r.status_code}). Спробуйте пізніше."
 
 
+def find_local(address: str) -> tuple[str, str] | str:
+    """(chat URL, model) of a local OpenAI-compatible server, or what to tell the player."""
+    base = re.sub(r"/v1(/chat/completions)?$", "", address.strip().rstrip("/"))
+    if not re.match(r"https?://[^/\s]+$", base):
+        return "Адреса має бути такою: http://127.0.0.1:8080"
+    try:
+        r = httpx.get(base + "/v1/models", timeout=5, trust_env=False)
+        r.raise_for_status()
+        found = [m for m in r.json()["data"] if m.get("id")]
+    except httpx.TransportError:
+        return f"За адресою {base} ніхто не відповідає. Запустіть локальну модель і спробуйте ще раз."
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError):
+        return f"За адресою {base} відповідає не сервер моделі."
+
+    def loaded(m: dict[str, Any]) -> bool:
+        s = m.get("status")
+        return (s.get("value") if isinstance(s, dict) else s) in (None, "loaded")
+    found.sort(key=lambda m: not loaded(m))  # a router also lists models that are not running
+    if not found:
+        return "Сервер працює, але модель у ньому не завантажена."
+    return base + "/v1/chat/completions", str(found[0]["id"])
+
+
 class Shell:
     """The start screen until a game is chosen, then the game's own app."""
 
-    def __init__(self, folder: Path, *, check: Any = check_key, build: Any = make_game,
+    def __init__(self, folder: Path, *, check: Any = check_key, build: Any = make_game, find: Any = find_local,
                  show: Any = lambda: None) -> None:
-        self.folder, self.check, self.build, self.show = folder, check, build, show
+        self.folder, self.check, self.build, self.find, self.show = folder, check, build, find, show
         self.game: Any = None
         self.app: Any = None
         self.lock = threading.Lock()
@@ -96,12 +123,15 @@ class Shell:
     def key(self) -> str:
         return os.environ.get(KEY) or dotenv_values(self.folder / ".env").get(KEY) or ""
 
-    def budget(self) -> float:
+    def saved(self) -> dict[str, Any]:
         try:
-            got = json.loads((self.folder / "app.json").read_text(encoding="utf-8"))["budget"]
-        except (OSError, ValueError, KeyError, TypeError):
-            return 1.0
-        return got if got in BUDGETS else 1.0
+            got = json.loads((self.folder / "app.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            got = None
+        got = got if isinstance(got, dict) else {}
+        return {"budget": got["budget"] if got.get("budget") in BUDGETS else 1.0,
+                "writer": got["writer"] if got.get("writer") in dict(WRITERS) else WRITERS[0][0],
+                "local": str(got.get("local") or LOCAL)}
 
     def campaigns(self, mode: str) -> Path:
         """Trial games stay apart: scripted answers must not end up in a real campaign."""
@@ -112,7 +142,7 @@ class Shell:
         return FileResponse(STATIC / "start.html", headers={"Cache-Control": "no-store"})
 
     async def status(self, _: Request) -> JSONResponse:
-        return JSONResponse({"key": bool(self.key()), "budget": self.budget(),
+        return JSONResponse({"key": bool(self.key()), **self.saved(), "writers": WRITERS,
                              **{m: (self.campaigns(m) / "current.txt").exists() for m in ("live", "demo")}})
 
     async def raise_window(self, request: Request) -> JSONResponse:
@@ -127,14 +157,16 @@ class Shell:
             return JSONResponse({"error": "Запит не з вікна гри."}, status_code=403)
         body = await json_object(request) or {}
         mode, budget = body.get("mode"), body.get("budget")
-        if mode not in ("live", "demo") or budget not in BUDGETS:
+        writer = body.get("writer") or WRITERS[0][0]
+        if mode not in ("live", "local", "demo") or budget not in BUDGETS or writer not in dict(WRITERS):
             return JSONResponse({"error": "Незрозумілий запит."}, status_code=400)
-        error, about_key = await run_in_threadpool(self.open, mode, str(body.get("key") or ""), float(budget))
+        error, about_key = await run_in_threadpool(self.open, mode, str(body.get("key") or ""), float(budget),
+                                                   writer, str(body.get("local") or LOCAL))
         if error:
             return JSONResponse({"error": error, "key": about_key}, status_code=400)
         return JSONResponse({"ok": True})
 
-    def open(self, mode: str, key: str, budget: float) -> tuple[str | None, bool]:
+    def open(self, mode: str, key: str, budget: float, writer: str, local: str) -> tuple[str | None, bool]:
         """(what went wrong or None, whether it is about the key)"""
         with self.lock:
             if self.app is not None:
@@ -149,9 +181,15 @@ class Shell:
                 if fresh:
                     set_key(self.folder / ".env", KEY, key, encoding="utf-8")
                 os.environ[KEY] = key
-                args.append("--live")
+                args += ["--live", "--writer", writer]
+            elif mode == "local":
+                got = self.find(local)
+                if isinstance(got, str):
+                    return got, False
+                args += ["--local", "--local-url", got[0], "--local-model", got[1]]
             try:
-                (self.folder / "app.json").write_text(json.dumps({"budget": budget}), encoding="utf-8")
+                (self.folder / "app.json").write_text(json.dumps(
+                    {"budget": budget, "writer": writer, "local": local}), encoding="utf-8")
                 self.game = self.build(parse_args(args))
             except SystemExit as e:  # a readable message: a damaged save
                 return str(e), False

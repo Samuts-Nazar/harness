@@ -22,11 +22,11 @@ def start(c, **kw):
 def test_trial_game_opens_in_its_own_folder(shell, tmp_path):
     with TestClient(shell) as c:
         assert "Як граємо?" in c.get("/").text
-        assert c.get("/app/status").json() == {"key": False, "budget": 1.0, "live": False, "demo": False}
+        assert c.get("/app/status").json() .items() >= {"key": False, "budget": 1.0, "live": False, "demo": False}.items()
         assert start(c, budget=0.5).status_code == 200
         assert "Як граємо?" not in c.get("/").text and c.get("/api/state").status_code == 200
         assert start(c).status_code == 200  # a second click changes nothing
-        assert c.get("/app/status").json() == {"key": False, "budget": 0.5, "live": False, "demo": True}
+        assert c.get("/app/status").json() .items() >= {"key": False, "budget": 0.5, "live": False, "demo": True}.items()
     assert (tmp_path / "campaigns/demo/current.txt").exists()
     assert not (tmp_path / "campaigns/current.txt").exists()
 
@@ -60,6 +60,7 @@ def test_key_is_checked_then_saved_and_never_shown(shell, tmp_path, capsys):
         r = start(c, mode="live", key=GOOD, budget=0.25)
         assert r.status_code == 200 and GOOD not in r.text
     assert asked[0].live and asked[0].budget == 0.25 and asked[0].campaigns == str(tmp_path / "campaigns")
+    assert asked[0].writer == window.WRITERS[0][0]
     saved = (tmp_path / ".env").read_text(encoding="utf-8")
     assert "OTHER=1" in saved and GOOD in saved
     assert GOOD not in "".join(capsys.readouterr())
@@ -74,3 +75,58 @@ def test_a_failed_start_is_told_and_can_be_repeated(shell):
         assert "RuntimeError" in start(c).json()["error"]
         shell.build = good
         assert start(c).status_code == 200
+
+
+def test_every_writer_is_within_the_price_policy():
+    for name, _ in window.WRITERS:
+        assert "/" in name and "mimo" not in name and "claude" not in name
+
+
+@pytest.fixture
+def server():
+    """A local model server as PolyStrata answers: a router that lists an unloaded model first."""
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    seen = []
+
+    class H(BaseHTTPRequestHandler):
+        def send(self, body):
+            raw = json.dumps(body).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_GET(self):
+            self.send({"data": [{"id": "qwen4-35b-a3b", "status": {"value": "unloaded"}},
+                                {"id": "gemma-4-26b-a4b", "status": {"value": "loaded"}}]})
+
+        def do_POST(self):
+            seen.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+            self.send({"choices": [{"message": {"content": "Так."}}]})
+
+        def log_message(self, *a):
+            pass
+    s = HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{s.server_port}", seen
+    s.shutdown()
+    s.server_close()
+
+
+def test_a_local_model_is_found_and_plays_without_a_key(shell, server, tmp_path):
+    base, seen = server
+    with TestClient(shell) as c:
+        for bad in ("polystrata", "http://127.0.0.1:1"):
+            r = start(c, mode="local", local=bad)
+            assert r.status_code == 400 and not r.json()["key"]
+        assert start(c, mode="local", local=base + "/v1").status_code == 200
+        assert c.get("/app/status").json()["local"] == base + "/v1"
+        st = shell.game.stack if hasattr(shell.game, "stack") else None
+        assert st is None or st.models.narrator == "gemma-4-26b-a4b"
+    from harness.providers import LocalProvider
+    url, model = window.find_local(base)
+    assert model == "gemma-4-26b-a4b"
+    assert LocalProvider(url).complete(model, [{"role": "user", "content": "?"}]) == "Так."
+    assert seen[-1]["chat_template_kwargs"] == {"enable_thinking": False}

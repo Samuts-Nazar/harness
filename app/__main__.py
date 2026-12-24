@@ -58,6 +58,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--dialogue", choices=("living", "classic"), default="living",
                     help="living: multi-line NPC exchanges, optional narration (default); "
                          "classic: the old director (for A/B generation)")
+    ap.add_argument("--writer", default=None, help="with --live: the OpenRouter model that writes the "
+                    "narration and the characters (default: harness/policy.py)")
     ap.add_argument("--budget", type=float, default=1.0, help="USD cap for a live session")
     a = ap.parse_args(argv)
     if not a.local and (a.local_url != LOCAL_URL or a.local_model != LOCAL_MODEL
@@ -69,7 +71,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 def make_stack(a: argparse.Namespace) -> campaigns.Stack:
     if a.local:
         return local_stack(a.local_url, a.local_model, timeout=a.local_timeout or LOCAL_TIMEOUT_S)
-    return live_stack(a.budget) if a.live else fake_stack()
+    return live_stack(a.budget, a.writer) if a.live else fake_stack()
 
 
 def make_game(a: argparse.Namespace) -> Game:

@@ -218,6 +218,8 @@ class LocalProvider:
         role = full_role(messages)
         body["temperature"] = MODEL_TEMPERATURE.get(model, CREATIVE_TEMPERATURE if role.startswith(
             CREATIVE_ROLES) else LOCAL_TEMPERATURE)
+        # no hidden thinking: PolyStrata's Qwen thinks at the highest level unless told not to
+        body["chat_template_kwargs"] = {"enable_thinking": False}
         if stream:
             body["stream"] = True
         return body
