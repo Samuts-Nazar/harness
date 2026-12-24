@@ -7,10 +7,12 @@ Python, SQLite, no UI.
 ## Run on Windows (or without Nix)
 
 Python 3.11+ is enough. `run.bat` makes `.venv` on its first run, installs `requirements.txt` and
-turns UTF-8 on; `start.bat` opens the game in the browser.
+turns UTF-8 on; `start.bat` opens the game in its own window (`app/window.py`), with a start screen.
+The installer (no Python needed) is built and tried on Windows by `.github/workflows/windows.yml`:
+Actions > Windows app > the latest run > Artifacts > Harness-Setup.
 
-    start.bat                                  the game, offline and free
-    start.bat --live                           real models (key in .env, costs money)
+    start.bat                                  the game in its own window
+    start.bat --live                           in the browser, real models (key in .env, costs money)
     run.bat -m pytest                          tests
     run.bat <anything Python takes>            instead of `nix develop --command python <...>` below
 

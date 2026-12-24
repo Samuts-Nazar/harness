@@ -44,6 +44,17 @@ jobs:
         with:
           name: screenshots
           path: smoke
+      - if: always() && contains(github.event.head_commit.message, '[shots]')
+        name: Small screenshots in the log (for a reader without access to artifacts)
+        shell: python
+        run: |
+          import base64, io, pathlib
+          from PIL import Image
+          for f in sorted(pathlib.Path("smoke").glob("*.png")):
+              b = io.BytesIO(); im = Image.open(f).convert("RGB"); im.thumbnail((1100, 900)); im.save(b, "JPEG", quality=60)
+              t = base64.b64encode(b.getvalue()).decode()
+              for i in range(0, len(t), 4000):
+                  print("SHOT", f.name, t[i:i + 4000])
       - uses: actions/upload-artifact@v4
         with:
           name: Harness-Setup
