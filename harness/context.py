@@ -25,7 +25,7 @@ from .models import (
 )
 from .names import Names
 from .relations import Relations
-from .move import Move, shown_facts
+from .move import Move, last_thing, shown_facts
 from .portrait import MAX_WORDS, Portrait, Situation, Stance, select_stance, slice_text
 from .providers import Messages
 from .shape import Shape, shape_instruction
@@ -99,7 +99,7 @@ class NpcView:
         if move is None:
             parts.extend(notes)
         else:
-            parts.append(move.card(seen[-1] if seen else ""))
+            parts.append(move.card(last_thing(seen)[1] if seen else ""))
         parts.append(self.instruction if instruction is None else instruction)
         if move is not None and notes:
             parts.append("Your last try was not good. " + " ".join(notes))

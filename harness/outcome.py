@@ -163,7 +163,8 @@ class OutcomeJudge:
         qs = {f"hostile:{i}": yes_no_q(
             f"Is this an attempt by someone else against the player character's body, "
             f"belongings or freedom (an attack, a theft, an arrest, restraining, poisoning)?"
-            f" Act: {a}", tag="npc_act_against_player") for i, (_, a) in enumerate(acts)}
+            f" Act: {a}", tag="npc_act_against_player",
+            lead="whom or what the act touches, at most six words") for i, (_, a) in enumerate(acts)}
         try:
             got = eng.judge.ask(self._context(), qs)
         except JudgeError as e:

@@ -65,8 +65,8 @@ class Judgment:
     backend: str = ""
 
 
-def yes_no_q(text: str, tag: str = "") -> Question:
-    return Question(YES_NO, text, tag=tag)
+def yes_no_q(text: str, tag: str = "", *, lead: str = "") -> Question:
+    return Question(YES_NO, text, tag=tag, lead=lead)
 
 
 def choice_q(text: str, options: Mapping[str, str] | Sequence[str], tag: str = "", *,
@@ -222,7 +222,7 @@ class LLMJudge(Judge):
             because = f'\n  first "{n} because": {q.lead}' if q.lead else ""
             if q.kind == YES_NO:
                 props[n] = {"type": "string", "enum": ["yes", "no"]}
-                qs.append(f"[{n}] {q.text}\n  answer: yes or no")
+                qs.append(f"[{n}] {q.text}{because}\n  answer: yes or no")
             elif q.kind == CHOICE:
                 props[n] = {"type": "string",
                             "enum": list(dict.fromkeys(q.options.values()) if q.quote else q.options)}

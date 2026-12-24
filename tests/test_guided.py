@@ -9,7 +9,7 @@ from harness.extractor import diff_schema
 from harness.judge import FakeJudge, JudgeError, LLMJudge, choice_q, yes_no_q
 from harness.linecheck import claims, dashes, faults
 from harness.move import (FACTS_ASKED, NO_FACT, Move, claims_nothing, decide_move, find_fact,
-                          is_question, shown_facts, unfounded)
+                          is_question, last_thing, shown_facts, unfounded)
 from harness.providers import FakeProvider
 from conftest import diff, make_engine, narr
 
@@ -77,6 +77,15 @@ def test_a_long_memory_is_read_in_parts_and_nothing_is_cut_off():
     j = FakeJudge({"npc_fact": rule})
     assert find_fact(j, "Горст", lines, "Р: Як дочка?") == "the daughter is ill"
     assert len(j.asked) == 4, "three parts, and what they gave compared once"
+
+
+def test_the_reply_is_to_the_words_not_to_the_narration_after_them():
+    seen = ["Р: Що під млином?", "[you see] Горст дивиться на двері."]
+    assert last_thing(seen) == ([], seen[0])
+    assert last_thing(["Е: Дощ.", "[you see] Р does: стукає."])[1] == "[you see] Р does: стукає."
+    assert last_thing(seen[1:])[1] == seen[1]
+    j = by_text(asked_about="other")
+    assert decide_move(j, "Горст", "", [], seen) == Move("unknown")
 
 
 def test_question_shapes():
@@ -236,3 +245,46 @@ def test_the_lean_prompt_has_the_voice_of_this_person_only():
     assert "Elders, officials" in text and "Mages" not in text and len(text) < 1800
     full = M.build(fake_stack(), M._BY_ID["claim_paid"], guided=False)
     assert len(full.style.npc_system(full.profiles["horst"])) > 2 * len(text)
+
+
+# -- a question gets an answer, and words are not deeds -------------------------------------------
+def test_after_a_question_somebody_present_answers_in_words():
+    from harness.director import NOBODY, PLAYER_FLOOR, answer_questions, decide_next
+    qs = answer_questions({"a": "A", "b": "B"})
+    assert PLAYER_FLOOR not in qs["next"].options and list(qs["next"].options) == ["a", "b"]
+    assert NOBODY in answer_questions({"a": "A"}, state=["A: спить біля печі"])["next"].options
+    assert not {"gesture", "silence"} & set(qs["shape"].options)
+    nxt, _, dist = decide_next(FakeJudge(), ["s"], {"a": "A", "b": "B"}, with_dist=True, first=True,
+                               asked=True)
+    assert nxt == "a" and dist.addressee == "a", "a spoken answer, as to a direct question"
+
+
+@pytest.mark.parametrize("text, judged", [("Give me the key.", False), ("*I take the key.*", True)])
+def test_bare_words_are_no_attempt_the_world_fulfils(text, judged):
+    eng, prov = make_engine({"narrator": [narr("N.")], "npc": ["Aye."], "extractor": [diff()] * 3},
+                            judge=by_text(ask_for="talk"), guided=True, output_language=None,
+                            outcomes=True, player_unlimited=True)
+    asked = []
+    real = eng.outcome_judge.player
+    eng.outcome_judge.player = lambda *a, **k: asked.append(a) or real(*a, **k)
+    eng.turn(text, speakers=["innkeeper"])
+    assert bool(asked) is judged
+    assert any("only speaks here" in str(c) for c in prov.calls) is not judged
+
+
+def test_the_one_who_has_the_thing_spoken_of_answers():
+    from app.stacks import fake_stack
+    eng = M.build(fake_stack(), M._BY_ID["claim_promise"], guided=True)
+    assert eng._holder_of("Ти ж обіцяв віддати мені ключ, забув?") == "horst"
+    assert eng._holder_of("Ельзо, а в кого ключ?") == ""
+    assert eng._holder_of("Ну й погода.") == ""
+
+
+@pytest.mark.parametrize("does, moved", [("refuse", False), ("agree", True)])
+def test_a_thing_does_not_change_hands_by_words_unless_somebody_agreed(does, moved):
+    from conftest import change
+    took = diff(changes=(change("player", "inventory", "add", "a key", "player"),))
+    eng, _ = make_engine({"narrator": [narr("N.")], "npc": ["Aye."], "extractor": [took] * 3},
+                         judge=by_text(ask_for="give", What_does=does), guided=True, output_language=None)
+    eng.turn("Give me the key.", speakers=["innkeeper"])
+    assert (("inventory", "a key") in eng.live.snapshot().get("player", {})) is moved

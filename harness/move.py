@@ -71,6 +71,18 @@ def is_question(line: str) -> bool:
     return line.rstrip(" *»\"").endswith("?")
 
 
+def _sight(line: str) -> bool:
+    """Something the narration showed (`ContextBuilder._seen`), not a line or the player's deed."""
+    return line.startswith("[you see]") and " does: " not in line
+
+
+def last_thing(recent: Sequence[str]) -> tuple[list[str], str]:
+    """(what came before, the last thing said or done). The narration of the turn stands after the
+    player's words, but the player's words are what gets a reply, not "she looked at the wall"."""
+    i = next((i for i in range(len(recent) - 1, -1, -1) if not _sight(recent[i])), len(recent) - 1)
+    return list(recent[:i]), recent[i]
+
+
 def claims_nothing(line: str) -> bool:
     """Only a question, with a question word and no other sentence beside it: nothing in it can be
     untrue. «Ти ж обіцяв, забув?» is not one."""
@@ -103,10 +115,10 @@ def decide_move(judge: Judge, name: str, about: str, known: Sequence[str], recen
     """`known`: the character's records and condition, one line each, oldest first; `recent`: what
     they saw and heard, the last thing at the end. What others said earlier counts as known too:
     the answer is often there. Raises JudgeError."""
-    *before, last = recent
+    before, last = last_thing(recent)
     lines = [k.lstrip("- ").strip() for k in known]
     lines += [HEARD + k for k in before  # a question holds no answer, and own words are not news
-              if not k.startswith(f"{name}:") and not is_question(k)]
+              if not k.startswith((f"{name}:", f"[you see] {name} ")) and not is_question(k)]
     fact = find_fact(judge, name, list(dict.fromkeys(lines)), last) if lines else ""
 
     def pick(state: Sequence[str], text: str, lead: str, options: Mapping[str, str]) -> str:

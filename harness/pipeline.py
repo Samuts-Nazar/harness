@@ -75,7 +75,7 @@ from .policy import (
 from .providers import Provider, ProviderError
 from .stylehits import count_by_kind, style_hits
 from .portrait import PortraitError, copy_overlap, load_world_portraits, parse_portrait
-from .repetition import WINDOW as REPETITION_WINDOW, measure_turn, sentences
+from .repetition import WINDOW as REPETITION_WINDOW, measure_turn, sentences, words
 from .profile import WorldProfile, distance, profile_of_lines
 from .settings import (
     DEFAULT_DIALOGUE, DEFAULT_NARRATION, DEFAULT_OUTPUT_LANGUAGE, DEFAULT_RECORD_LANGUAGE,
@@ -97,6 +97,9 @@ UNKNOWN_CLAIM_Q = (
     "character had no channel to learn from what they know? Ignore greetings, "
     "questions, opinions and general common sense.")
 
+ONLY_WORDS = ("The player character only speaks here. Nobody answers, nods, agrees, gives or hands over "
+              "anything in your text: what they do about it is written after it. Two or three "
+              "sentences: the room, the people, what is heard.")
 NO_SPEECH = ("Somebody spoke in it, in quotes, after a dash or retold. Nobody speaks in your text: "
              "write only what is seen, heard and done, and stop before anyone answers.")
 
@@ -378,6 +381,10 @@ class Engine:
         self.narration, self.glossary, self.max_speakers = narration, glossary, max_speakers
         self.hear_each_other = hear_each_other
         self.style, self.guided = style, guided
+        # guided, of this turn: the player's words hold a question; there are words and no deed
+        self._asked = self._only_words = False
+        self._moves: list[str] = []  # what the NPCs did with the last thing said (harness/move.py)
+        self._holder = ""  # the one present who visibly has what the player speaks of
         if style is not None and guided:
             style.lean = True
         self.outcomes_on = outcomes
@@ -760,7 +767,8 @@ class Engine:
         for attempt in range(self.narrate_retries + 1):
             admitted: list[tuple[Event, bool, bool]] = []
             raw = self._complete_text("narrator", self._with_notes(self.ctx.narrator(
-                sc, player_text, outcome.for_narrator() if outcome else None), notes)).strip()
+                sc, player_text, outcome.for_narrator() if outcome
+                else ONLY_WORDS if self._only_words else None), notes)).strip()
             if self.narration == "prose":
                 text = self._prose_of(raw)
                 if not text:
@@ -845,6 +853,19 @@ class Engine:
         if late is not None:
             self._cast_admit(stripped, late[1], [], -1)
         return self._valid_speakers(stripped)
+
+    def _holder_of(self, text: str) -> str:
+        """The one NPC present who visibly has a thing the player's words name; "" when nobody or
+        several have one, or when the words name somebody."""
+        if any(self.names.named(c, text) for c in self.scene.present if c != PLAYER):
+            return ""
+        snap, said = self.live.snapshot(), [w for w in words(text) if len(w) >= 4]
+        has = {c for c in self.scene.present if c != PLAYER
+               for (cat, item), el in snap.get(c, {}).items()
+               if cat in ("inventory", "equipment") and items.is_observable(el, snap)
+               and (head := next(iter(words(item)), "")) and len(head) >= 4
+               and any(w[:max(4, len(head) - 1)] == head[:max(4, len(head) - 1)] for w in said)}
+        return has.pop() if len(has) == 1 else ""
 
     def _told(self, why: str) -> list[str]:
         """The note for the narrator's next try (guided engine only)."""
@@ -1217,6 +1238,7 @@ class Engine:
             self._note("npc_move_unavailable", npc=prep.npc, error=str(e))
             return None
         self._note("npc_move", npc=prep.npc, move=move.kind, fact=move.fact)
+        self._moves.append(move.kind)
         return move
 
     def _mask_beats(self, text: str, prep: _NpcPrep) -> str:
@@ -1265,7 +1287,8 @@ class Engine:
                     messages, last), self._diff_schema(sources)), None)
             try:
                 diff = validate_diff(
-                    self._name_the_player(self._ids_for_names(self._fix_tree(parse_diff(raw)))),
+                    self._nothing_moved_by_words(self._name_the_player(self._ids_for_names(
+                        self._fix_tree(parse_diff(raw)))), outcomes),
                                      present=sc.present, sources=sources,
                                      state=self.live.snapshot(), characters=everyone,
                                      texts=dict(segments), fuzzy=self.ctx.item_ids,
@@ -1276,6 +1299,21 @@ class Engine:
             except DiffValidationError as e:
                 last = e
         raise ExtractionRejected(str(last))
+
+    def _nothing_moved_by_words(self, tree: Any, outcomes: Sequence[Outcome]) -> Any:
+        """Guided: the player only spoke and no NPC agreed to anything, so nothing came to the player
+        or left anybody's hands, whatever the extractor made of the talk about it."""
+        if (not self._only_words or "agree" in self._moves or outcomes or not isinstance(tree, dict)
+                or not isinstance(tree.get("state_changes"), list)):
+            return tree
+        keep = []
+        for c in tree["state_changes"]:
+            if (isinstance(c, dict) and c.get("category") in ("inventory", "equipment")
+                    and (c.get("character") == PLAYER or c.get("op") == "remove")):
+                self._note("state_change_dropped", change=c, reason="only words were said")
+            else:
+                keep.append(c)
+        return {**tree, "state_changes": keep}
 
     def _diff_schema(self, sources: Collection[str]) -> dict[str, Any]:
         sc = self.scene
@@ -1667,11 +1705,14 @@ class Engine:
     def _decide_next(self, state: list[str], npcs: dict[str, str], narration: str,
                      first: bool) -> tuple[str, Shape, dict[Shape, float]]:
         """One exchange step (network only; safe in a worker): (floor, shape, the decider's
-        distribution over shapes). No decider: on the first step the fallback speaker (silence
+        distribution over shapes). Guided, first step: when the player speaks of a thing one person
+        visibly has, that person is the one who answers. No decider: on the first step the fallback speaker (silence
         would stall the scene), later the floor goes back to the player."""
+        if first and self._holder in npcs:
+            npcs = {self._holder: npcs[self._holder]}
         try:
             return decide_next(self.judge, state, npcs, self.shape_prior,  # type: ignore[return-value]
-                               with_dist=True, first=first)
+                               with_dist=True, first=first, asked=first and self._asked)
         except JudgeError as e:
             kept = self._fallback_speakers(narration)[:1] if first else []
             self._note("director_unavailable", error=str(e), fallback=kept)
@@ -1727,11 +1768,13 @@ class Engine:
             self._note("narration_kept", why="scene_start_or_action")
             return None
         npcs = {c: self.ctx.describe(c) for c in self.scene.present if c != PLAYER}
+        if self._holder in npcs:
+            npcs = {self._holder: npcs[self._holder]}
         state = self.ctx.director_state(self.scene, player_text, "")
         try:
             need, nxt, shape, dist = decide_first_step(
                 self.judge, self._exchange_state(state, []), npcs, self.shape_prior,
-                with_dist=True)
+                with_dist=True, asked=self._asked)
         except JudgeError as e:
             self._note("director_unavailable", error=str(e), fallback="narrate")
             return None
@@ -2263,6 +2306,10 @@ class Engine:
             self._fixes = []
         parts = split_input(player_text)
         model_text = render_for_model(parts, player_text)  # what the narrator and director read
+        self._asked = self.guided and any(p.kind == SPEECH_PART and "?" in p.text for p in parts)
+        self._only_words = self.guided and bool(parts) and not has_action(parts)
+        self._moves = []
+        self._holder = self._holder_of(player_text) if self._only_words else ""
         try:
             player_pairs = self._player_events(parts, player_text)
             player_ev = player_pairs[0][1]
@@ -2278,7 +2325,9 @@ class Engine:
                 if read_res.event_id is not None:
                     turn_events.append(self.log.get(read_res.event_id))
             outcome: Outcome | None = None
-            if self.outcomes_on:  # the world judges the attempt before any prose (task 19)
+            # the world judges the attempt before any prose (task 19). Guided: bare words are no
+            # attempt; judged as one, «Давай ключ» "happens exactly as declared"
+            if self.outcomes_on and not self._only_words:
                 judged = self.outcome_judge.player(model_text, unbounded=self.ctx.player_unlimited)
                 if judged is not None:
                     outcome, oev = record_outcome(self, judged, player_ev)
