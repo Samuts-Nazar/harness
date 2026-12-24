@@ -180,6 +180,16 @@ def already_open(port: int) -> bool:
         return False
 
 
+def small_screen() -> bool:
+    """True when a 1200 x 820 window does not fit: it opens maximized, or the field would be hidden."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    user = ctypes.windll.user32
+    scale = user.GetDpiForSystem() / 96  # 1 for a process that Windows itself scales
+    return bool(user.GetSystemMetrics(0) / scale < 1240 or user.GetSystemMetrics(1) / scale < 900)
+
+
 def listen(port: int) -> socket.socket:
     s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     if sys.platform == "win32":
@@ -212,7 +222,8 @@ def main() -> None:
         time.sleep(0.02)
 
     window = webview.create_window("Harness", f"http://127.0.0.1:{port}/", width=1200, height=820,
-                                   min_size=(380, 560), background_color="#1c1916", text_select=True)
+                                   min_size=(380, 560), background_color="#1c1916", text_select=True,
+                                   maximized=small_screen())
 
     def show() -> None:
         window.restore()

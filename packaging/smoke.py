@@ -39,6 +39,8 @@ with sync_playwright() as p:
     page.wait_for_selector("#demo")
     time.sleep(1)
     ImageGrab.grab().save(out / "1-start.png")
+    fits = page.evaluate("[screenX + innerWidth, screenY + innerHeight, screen.availWidth, screen.availHeight]")
+    assert fits[0] <= fits[2] + 8 and fits[1] <= fits[3] + 8, f"the window goes off the screen: {fits}"
     page.click("#demo")
     page.wait_for_selector("body[data-phase=idle]", state="attached")
     page.fill("#input", "Що сталося на млині?")
