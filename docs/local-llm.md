@@ -31,6 +31,12 @@ abandoned early (the hosted stack's 20 s fast-lane timeout is off): an abandoned
 running in a server slot. Only a refused connection or a 5xx status is retried.
 `LocalProvider` keeps at most 2 requests in flight (the server's `--parallel 2`), from any thread.
 
+On this stack the engine runs guided (`Engine(guided=True)`): what an NPC does is judged before the
+line is written (`harness/move.py`), and answers are held to a JSON schema when the server takes one.
+Why and how much it helps: `reports/weak_model.md`. The labelled moments run on a local server too:
+
+    nix develop --command python -m harness.evalkit.moments --local --local-model gemma-local --workers 2
+
 A game package (the file-package step): open the page, «Нова гра з файлу», pick the `.yaml`. The
 package and the campaign stay on this machine (`campaigns/`, git-ignored).
 

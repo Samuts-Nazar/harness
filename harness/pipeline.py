@@ -1181,8 +1181,8 @@ class Engine:
             if self.guided and attempt < self.check_retries:
                 bad = faults(text, prep.view.heard_text(heard).split("\n"),
                              allowed=prep.view.heard_text(heard), language=self.output_language)
-                if bad:  # not judged yet, so never chosen before a judged line
-                    tried.append((1.0, text))
+                if bad:
+                    tried.append((1.01, text))  # after every judged one
                     self._note("npc_line_faulty", npc=prep.npc, text=text,
                                faults=[(f.kind, f.what) for f in bad])
                     notes = [*first_notes, *(f.fix for f in bad)]
