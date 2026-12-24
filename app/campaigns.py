@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterator
 
-from harness import items, readable
+from harness import items, readable, trace
 from harness.decisions import full_role
 from harness.glossary import Glossary
 from harness.models import (
@@ -115,12 +115,16 @@ class Recorder:
         cost0 = getattr(self.spend, "total", 0.0)
         t0 = time.monotonic()
         out = ""
+        seen: dict = {}  # type: ignore[type-arg]
         try:
-            out = self.inner.complete(model, messages)
+            with trace.collect() as seen:  # provider, tokens, cache, retries (harness/trace.py)
+                out = self.inner.complete(model, messages)
             return out
         finally:
+            t1 = time.monotonic()
             self.calls.append({
-                "role": role, "model": model, "seconds": round(time.monotonic() - t0, 2),
+                "t0": t0, "t1": t1, **seen, "sections": trace.sections(messages),
+                "role": role, "model": model, "seconds": round(t1 - t0, 2),
                 "cost": round(getattr(self.spend, "total", 0.0) - cost0, 6),
                 "chars_in": sum(len(m["content"]) for m in messages), "chars_out": len(out)})
 

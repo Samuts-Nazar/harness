@@ -7,6 +7,8 @@ from typing import Callable
 
 import httpx
 
+from . import trace
+
 RETRY_STATUS = frozenset({429, 500, 502, 503, 504, 520, 522, 524, 529})
 
 
@@ -23,6 +25,12 @@ def backoff_delay(attempt: int, base: float, retry_after: str | None = None,
     return min(d, cap)
 
 
+def _wait(sleep: Callable[[float], None], delay: float) -> None:
+    trace.add("retries", 1)
+    trace.add("retry_wait_s", delay)
+    sleep(delay)
+
+
 def send_with_retry(send: Callable[[], httpx.Response], *, retries: int = 4, base: float = 1.0,
                     sleep: Callable[[float], None] = time.sleep) -> httpx.Response:
     """Call `send` until the status is not 429/5xx and no transport error occurs; at most
@@ -34,9 +42,9 @@ def send_with_retry(send: Callable[[], httpx.Response], *, retries: int = 4, bas
         except (httpx.TransportError, httpx.TimeoutException):
             if attempt == retries:
                 raise
-            sleep(backoff_delay(attempt, base))
+            _wait(sleep, backoff_delay(attempt, base))
             continue
         if r.status_code not in RETRY_STATUS or attempt == retries:
             return r
-        sleep(backoff_delay(attempt, base, r.headers.get("retry-after")))
+        _wait(sleep, backoff_delay(attempt, base, r.headers.get("retry-after")))
     raise AssertionError("unreachable")

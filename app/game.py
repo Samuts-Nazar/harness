@@ -25,6 +25,7 @@ from harness.pipeline import InterruptionError
 
 from .campaigns import Campaign
 from .inks import INK_RE, assign_ink
+from . import timings
 from .ratings import KINDS as RATE_KINDS, NOTE_MAX, ROLE_OF, RatingBook
 
 CATEGORY_UK = {"injury": "тіло", "clothing": "одяг", "inventory": "речі",
@@ -802,6 +803,7 @@ class Game:
         eng._settle_for_next_turn()  # the slow lane of the last turn, if it is still running
         waited = round(time.monotonic() - t0, 2)
         marks = {"calls": len(rec.calls), "dev": len(eng.devlog),
+                 "spans": len(eng.judgments.spans),
                  "judg": len(eng.judgments.entries), "where": eng.scene.location,
                  "llm": len(eng.llm_calls),
                  "cost": getattr(spend, "total", 0.0)}
@@ -1041,11 +1043,30 @@ class Game:
         return {"turn": turn.as_dict(), "scene": aggregate(scene).as_dict(),
                 "session": aggregate(d for _, d in self.decision_log).as_dict()}
 
+    def _save_timing(self, marks: dict[str, Any], t0: float, first_word: list[float],
+                     fast_s: float | None, waited: float, error: str | None) -> None:
+        """One line of numbers per turn in the campaign folder (`python -m app.timings` reads
+        them). No text of the game goes in; a failure here never touches the turn."""
+        d = self.eng.campaign_dir
+        if d is None:
+            return
+        try:
+            row = timings.row(
+                self.camp.recorder.calls[marks["calls"]:],
+                self.eng.judgments.spans[marks["spans"]:], self.eng.devlog[marks["dev"]:],
+                t0=t0, first_word=first_word[0] if first_word else None, fast_s=fast_s,
+                waited=waited, failed=error is not None,
+                usd=getattr(self.camp.spend, "total", 0.0) - marks["cost"])
+            timings.append(d, row)
+        except Exception:  # noqa: BLE001 - statistics only
+            logging.getLogger(__name__).exception("the turn's timing was not saved")
+
     def _save_debug(self, marks: dict[str, Any], new_events: list[dict[str, Any]], t0: float,
                     first_word: list[float], error: str | None = None,
                     report: dict[str, Any] | None = None, fast_s: float | None = None,
                     waited: float = 0.0) -> None:
         eng, rec, spend = self.eng, self.camp.recorder, self.camp.spend
+        self._save_timing(marks, t0, first_word, fast_s, waited, error)
         self.debug = {
             "events": new_events,
             "judgments": eng.judgments.entries[marks["judg"]:],

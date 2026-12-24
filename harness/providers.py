@@ -10,6 +10,7 @@ from typing import Callable, Iterator, Protocol
 
 import httpx
 
+from . import trace
 from .decisions import full_role
 from .policy import MODEL_TEMPERATURE, Spend, check_model
 from .retry import RETRY_STATUS, backoff_delay, send_with_retry
@@ -137,6 +138,7 @@ class OpenRouterProvider:
         if not isinstance(j, dict):
             raise ProviderError(f"{model}: the answer is not a JSON object")
         self.spend.add(j.get("usage"))  # usage is returned on every response
+        trace.note_answer(j)
         if (err := _chunk_error(j)) is not None:
             raise ProviderError(f"{model}: {err}")
         return _content(j, model)

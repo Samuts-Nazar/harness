@@ -15,10 +15,12 @@ from typing import Callable
 
 from harness.canon.retrieve import Canon
 from harness.glossary import Glossary
+from harness.judge import TimedJudge
 from harness.models import CharacterProfile, Scene
 from harness.pipeline import Engine
 from harness.profile import load_profile
 from harness.style import Style
+from harness.trace import TimedEmbedder
 from harness.world import pilot
 from harness.world.pilot import CANON_PLAYER
 from harness.world.places import vizima
@@ -111,6 +113,10 @@ def situation_a_world(eng: Engine, canon: Canon | None, judge: object, play: obj
                       start: pilot.CanonStart = pilot.SITUATION_A) -> World:
     """The world around a canon-start campaign (new or reopened)."""
     if canon is not None:
+        spans = eng.judgments.spans  # these judgments and searches are timed with the engine's own
+        if canon.embedder is not None and not isinstance(canon.embedder, TimedEmbedder):
+            canon.embedder = TimedEmbedder(canon.embedder, spans)
+        judge = TimedJudge(judge, spans) if judge is not None else None  # type: ignore[arg-type]
         return pilot.make_canon_world(eng, canon, judge, play=play, start=start)
     return _world_without_canon(eng, start)
 

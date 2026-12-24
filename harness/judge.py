@@ -25,6 +25,7 @@ from typing import Any, Callable, Iterator, Mapping, Sequence
 
 import httpx
 
+from . import trace
 from .policy import DEFAULT_JUDGE_FIRST, Spend, check_decision_model
 from .providers import Provider, ProviderError
 from .retry import send_with_retry
@@ -154,6 +155,7 @@ class DecisionJudge(Judge):
             r.raise_for_status()
             j = r.json()
             self.spend.add(j.get("usage"))
+            trace.note_answer(j)
             answers = j["answers"]
         except (httpx.HTTPError, KeyError, TypeError, AttributeError, ValueError) as e:
             raise JudgeError(f"{self.model} call failed: {e}") from e
@@ -311,10 +313,12 @@ class EscalatingJudge(Judge):
                     out[n] = j
         if redo:
             cause = ""
+            t0 = trace.now()
             try:
                 answers = self.fallback.ask(state, redo)
             except JudgeError as e:
                 answers, cause = {}, f" (LLM: {e})"
+            trace.note(escalation_s=round(trace.now() - t0, 3))
             for n, j in answers.items():
                 out[n] = Judgment(j.answer, j.probabilities, j.probability, True, j.backend)
             for n in redo:
@@ -334,6 +338,7 @@ class JudgmentLog:
 
     def __init__(self, path: Path | None = None) -> None:
         self.entries: list[dict[str, Any]] = []
+        self.spans: list[dict[str, Any]] = []  # one per batch asked: when and how long (trace.py)
         self.path = path
         self._lock = threading.Lock()
         self._local = threading.local()
@@ -367,12 +372,35 @@ class JudgmentLog:
                         f.write(json.dumps(e, ensure_ascii=False) + "\n")
 
 
+def _timed_ask(inner: Judge, state: Sequence[str], questions: Mapping[str, Question],
+               spans: list[dict[str, Any]]) -> dict[str, Judgment]:
+    t0 = trace.now()
+    with trace.collect() as seen:
+        try:
+            return inner.ask(state, questions)
+        finally:  # a judgment that failed took its time too
+            spans.append({  # list.append is atomic: workers may ask at once
+                "tags": sorted({q.tag or n for n, q in questions.items()}), "t0": t0,
+                "t1": trace.now(), "chars_in": sum(len(str(s)) for s in state), **seen})
+
+
+class TimedJudge(Judge):
+    """Only the time of each batch goes to `spans`: for judgments asked beside the engine's log
+    (the canon guard, a character's canon background)."""
+
+    def __init__(self, inner: Judge, spans: list[dict[str, Any]]) -> None:
+        self.inner, self.spans = inner, spans
+
+    def ask(self, state: Sequence[str], questions: Mapping[str, Question]) -> dict[str, Judgment]:
+        return _timed_ask(self.inner, state, questions, self.spans)
+
+
 class LoggingJudge(Judge):
     def __init__(self, inner: Judge, log: JudgmentLog) -> None:
         self.inner, self.log = inner, log
 
     def ask(self, state: Sequence[str], questions: Mapping[str, Question]) -> dict[str, Judgment]:
-        out = self.inner.ask(state, questions)
+        out = _timed_ask(self.inner, state, questions, self.log.spans)
         for n, j in out.items():
             self.log.record(questions[n].tag or n, questions[n].text, j)
         return out
