@@ -36,7 +36,7 @@ def test_restart_continues_the_saved_campaign_and_new_button_starts_another(tmp_
     g.wait_idle()
     before = [dict(t) for t in g.transcript]
     name = g.camp.name
-    assert (tmp_path / "current.txt").read_text() == name
+    assert (tmp_path / "current.txt").read_text(encoding="utf-8") == name
     g.eng.close()
     g2 = make(tmp_path)  # a server restart
     assert g2.camp.name == name and _bare(g2.transcript) == _bare(before)
@@ -82,4 +82,4 @@ def test_narration_streams_before_the_first_npc_word_and_second_npc_hears_the_fi
 def test_no_extra_allowed_workaround_left_in_the_app():
     root = pathlib.Path(__file__).resolve().parents[1]
     for f in [*root.glob("*.py"), root / "README.md", root / "tests" / "live_check.py"]:
-        assert "HARNESS_EXTRA_ALLOWED" not in f.read_text(), f
+        assert "HARNESS_EXTRA_ALLOWED" not in f.read_text(encoding="utf-8"), f

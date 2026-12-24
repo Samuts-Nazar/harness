@@ -381,11 +381,11 @@ def test_player_knowledge_is_a_belief_not_world_truth(tmp_path):
 
 def test_pointer_is_written_only_after_a_successful_build(tmp_path, monkeypatch):
     stack = fake_stack()
-    newgame._pointer(tmp_path).write_text("old")
+    newgame._pointer(tmp_path).write_text("old", encoding="utf-8")
     monkeypatch.setattr(newgame, "_free_world", lambda *a: (_ for _ in ()).throw(RuntimeError()))
     with pytest.raises(RuntimeError):
         newgame.open_package(stack, parse(EXAMPLE), root=tmp_path, canon_db=False)
-    assert newgame._pointer(tmp_path).read_text() == "old"
+    assert newgame._pointer(tmp_path).read_text(encoding="utf-8") == "old"
 
 
 def test_the_game_stays_responsive_while_a_package_builds(tmp_path):

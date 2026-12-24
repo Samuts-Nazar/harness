@@ -98,10 +98,10 @@ class Refiner:
     def _ask(self, key: str, messages: list[dict[str, str]]) -> dict[str, Any]:
         f = self.raw / f"{key}.json"
         if f.exists():
-            return json.loads(f.read_text())
+            return json.loads(f.read_text(encoding="utf-8"))
         obj, _ = extract.ask_json(self.provider, self.model, messages)
         self.stats["calls"] += 1
-        f.write_text(json.dumps(obj, ensure_ascii=False, indent=1))
+        f.write_text(json.dumps(obj, ensure_ascii=False, indent=1), encoding="utf-8")
         return obj
 
     def _drop(self, what: str, why: str, **kw: Any) -> None:

@@ -194,7 +194,7 @@ def test_ink_flushes_never_collide(tmp_path):
         t.join()
     assert not errors, errors
     import json
-    assert set(json.loads((tmp_path / "inks.json").read_text())) == {f"t{i}" for i in range(6)}
+    assert set(json.loads((tmp_path / "inks.json").read_text(encoding="utf-8"))) == {f"t{i}" for i in range(6)}
     assert not list(tmp_path.glob("*.tmp"))
 
 

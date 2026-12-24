@@ -101,7 +101,7 @@ def load_catalog(*, path: Path | None = None, fetch: Callable[[], Mapping[str, A
     path = path or cache_path()
     cached: dict[str, Any] | None = None
     try:
-        cached = json.loads(path.read_text())
+        cached = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         pass
     if cached and now() - float(cached.get("fetched_at", 0)) < CACHE_MAX_AGE:
@@ -116,7 +116,7 @@ def load_catalog(*, path: Path | None = None, fetch: Callable[[], Mapping[str, A
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"fetched_at": now(),
                                     "date": time.strftime("%Y-%m-%d", time.gmtime(now())),
-                                    "catalog": fresh}))
+                                    "catalog": fresh}), encoding="utf-8")
     except OSError:
         pass  # an unwritable cache only costs a refetch next time
     return parse_catalog(fresh)

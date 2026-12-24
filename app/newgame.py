@@ -1196,7 +1196,7 @@ def opener(stack: Stack, *, root: Path | str = CAMPAIGNS,
     def open_(new: bool) -> Campaign:
         cur = _pointer(Path(root))
         if not new and cur.exists():
-            name = cur.read_text().strip()
+            name = cur.read_text(encoding="utf-8").strip()
             kind = kind_of(name, root) if name else None
             if kind == KIND:
                 return reopen(stack, name, root=root, canon_db=canon_db)

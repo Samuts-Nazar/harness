@@ -1,0 +1,7 @@
+# The app and its tests without Nix (Windows, macOS, any Linux): see run.bat and README.md.
+httpx>=0.27
+python-dotenv>=1.0
+PyYAML>=6.0
+starlette>=0.37
+uvicorn>=0.30
+pytest>=8

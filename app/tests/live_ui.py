@@ -182,7 +182,7 @@ def main() -> None:
     out = {"rows": rows, "total_cost": round(spent(), 5), "calls": stack.spend.calls,
            "assistant_calls": len(game.eng.assistant_calls), "errors": errors,
            "places": names if "names" in dir() else None}
-    (OUT / "live.json").write_text(json.dumps(out, ensure_ascii=False, indent=1))
+    (OUT / "live.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     print("total cost", out["total_cost"], "errors", errors)
 
 

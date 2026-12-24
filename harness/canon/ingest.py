@@ -128,11 +128,11 @@ class Ingestor:
     def _save_raw(self, name: str, obj: Any) -> None:
         if self.raw_dir:
             self.raw_dir.mkdir(parents=True, exist_ok=True)
-            (self.raw_dir / f"{name}.json").write_text(json.dumps(obj, ensure_ascii=False, indent=1))
+            (self.raw_dir / f"{name}.json").write_text(json.dumps(obj, ensure_ascii=False, indent=1), encoding="utf-8")
 
     def _load_raw(self, name: str) -> Any | None:
         if self.replay and self.raw_dir and (self.raw_dir / f"{name}.json").exists():
-            return json.loads((self.raw_dir / f"{name}.json").read_text())
+            return json.loads((self.raw_dir / f"{name}.json").read_text(encoding="utf-8"))
         return None
 
     def _read_json(self, name: str, lists: tuple[str, ...]) -> dict[str, Any] | None:

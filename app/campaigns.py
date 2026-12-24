@@ -475,7 +475,7 @@ def _pointer(root: Path) -> Path:
 def set_current(root: Path, name: str) -> None:
     """Point at the current campaign in one step: a failed write keeps the old pointer."""
     tmp = root / "current.txt.tmp"
-    tmp.write_text(name)
+    tmp.write_text(name, encoding="utf-8")
     os.replace(tmp, _pointer(root))
 
 
@@ -494,7 +494,7 @@ def open_campaign(stack: Stack, *, root: Path | str = CAMPAIGNS, new: bool = Fal
     data_file = Path(data_file) if data_file else DATA_FILE
     cur = _pointer(root)
     if name is None and not new and cur.exists():
-        name = cur.read_text().strip()
+        name = cur.read_text(encoding="utf-8").strip()
     if name and not new and Engine.campaign_exists(name, root):
         eng = Engine.open_campaign(name, rec, root=root, models=stack.models, judge=stack.judge,
                                    glossary=glossary, style=Style.load("witcher"),

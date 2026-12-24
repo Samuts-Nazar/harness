@@ -367,7 +367,7 @@ class JudgmentLog:
             self.entries.extend(entries)
             if self.path is not None and entries:
                 self.path.parent.mkdir(parents=True, exist_ok=True)
-                with self.path.open("a") as f:
+                with self.path.open("a", encoding="utf-8") as f:
                     for e in entries:
                         f.write(json.dumps(e, ensure_ascii=False) + "\n")
 

@@ -130,7 +130,7 @@ def open_vizima(stack: Stack, *, root: Path | str = CAMPAIGNS, new: bool = False
     rec = Recorder(stack.provider, stack.models, stack.spend)
     cur = _pointer(root)
     if name is None and not new and cur.exists():
-        name = cur.read_text().strip()
+        name = cur.read_text(encoding="utf-8").strip()
     canon = load_canon(stack, canon_db)
     kw = engine_kw(stack, dialogue)
     reopened = bool(name) and not new and Engine.campaign_exists(name, root)

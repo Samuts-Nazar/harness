@@ -166,7 +166,7 @@ def test_a_damaged_saved_game_is_named_and_left_as_it_is(tmp_path, monkeypatch, 
         app_main.main(["--campaign", "inn", "--campaigns", str(tmp_path)])
     assert str(db) in str(stop.value) and "не змінено" in str(stop.value)
     assert db.read_bytes() == before
-    assert (tmp_path / "current.txt").read_text() == name
+    assert (tmp_path / "current.txt").read_text(encoding="utf-8") == name
 
 
 def test_a_package_game_in_a_folder_with_an_odd_name_continues_as_itself(tmp_path):

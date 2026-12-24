@@ -84,7 +84,7 @@ def main() -> None:
           f"spend ${stack.spend.total:.4f}")  # type: ignore[union-attr]
     out = pathlib.Path(os.environ.get("SESSION_OUT", tempfile.mkdtemp())) / f"t14_{mode}.json"
     out.write_text(json.dumps({"overlaps": overlaps, "transcript": game.transcript}, ensure_ascii=False,
-                              indent=1))
+                              indent=1), encoding="utf-8")
     print("saved", out)
 
 

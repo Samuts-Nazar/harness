@@ -4,6 +4,19 @@ World-agnostic engine for single-player AI role-playing games. See `docs/decisio
 source of truth) and `docs/assumptions.md` (choices made where the design was silent).
 Python, SQLite, no UI.
 
+## Run on Windows (or without Nix)
+
+Python 3.11+ is enough. `run.bat` makes `.venv` on its first run, installs `requirements.txt` and
+turns UTF-8 on; `start.bat` opens the game in the browser.
+
+    start.bat                                  the game, offline and free
+    start.bat --live                           real models (key in .env, costs money)
+    run.bat -m pytest                          tests
+    run.bat <anything Python takes>            instead of `nix develop --command python <...>` below
+
+In PowerShell write `.\start.bat`, `.\run.bat`. Elsewhere: `python -m venv .venv`, then
+`pip install -r requirements.txt`.
+
 ## Run
 
     nix develop --command pytest                           # tests (fake provider/judge, no network)

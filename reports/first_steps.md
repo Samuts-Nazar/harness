@@ -2,6 +2,8 @@
 
 24 грудня 2026. Зроблено без справжніх моделей, лише на підставних. Живих чисел ще немає.
 
+Команди нижче для Windows PowerShell з теки проєкту. `run.bat` сам готує Python під час першого запуску.
+
 ## 1. Куди йде час
 
 Гра сама дописує один рядок чисел після кожного ходу у `campaigns/<гра>/timings.jsonl`.
@@ -9,8 +11,8 @@
 
 Зіграйте 20 звичайних ходів, потім:
 
-```bash
-nix develop --command python -m app.timings
+```powershell
+.\run.bat -m app.timings
 ```
 
 Звіт показує: скільки чекали першого слова й через що саме, швидкість кожного сервера, скільки суджень пішло до другого судді, повторні спроби, частку кешу, який розділ запиту росте, скільки відповідей відхилено.
@@ -23,16 +25,16 @@ nix develop --command python -m app.timings
 
 Кожна пара на витік однакова, крім одного: чи знає персонаж таємницю. Якщо мовчить і той, хто знає, звіт каже, що перевірка нічого не доводить.
 
-```bash
-nix develop --command python -m harness.evalkit.moments --live --repeat 3 --out campaigns/moments/before.json
+```powershell
+.\run.bat -m harness.evalkit.moments --live --repeat 3 --out campaigns/moments/before.json
 ```
 
 Це коштує грошей. За замовчуванням ліміт 0,20 USD. Справжня ціна прогону ще невідома, її покаже перший запуск. Щоб дізнатися її дешевше, спершу запустіть без `--repeat 3` і з іншою назвою файла.
 
 Після зміни рушія зробіть другий прогін в `after.json` і порівняйте:
 
-```bash
-nix develop --command python -m harness.evalkit.moments --compare campaigns/moments/before.json campaigns/moments/after.json
+```powershell
+.\run.bat -m harness.evalkit.moments --compare campaigns/moments/before.json campaigns/moments/after.json
 ```
 
 Обмеження: «оповідь діє за гравця» є лише підозрою за формою речення. «Не сказав того, що знав» не завжди вада: персонаж міг приховати. Дивіться на різницю між версіями, а не на одне число.

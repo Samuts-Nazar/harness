@@ -105,18 +105,18 @@ class MemoryWriter:
             mem = self.deriver.derive(cid, at_time, debug=True)  # dev files: all
             text = self._character_md(mem, event_ids, places)
             p = self.root / "characters" / f"{slug(cid)}.md"
-            p.write_text(text)
+            p.write_text(text, encoding="utf-8")
             written.append(p)
         live = {e.id: e for e in self.log.active()}
         for eid in sorted(event_ids):
             if ev := live.get(eid):
                 places.add(ev.location)
                 p = self.root / "events" / f"event-{eid}.md"
-                p.write_text(self._event_md(ev))
+                p.write_text(self._event_md(ev), encoding="utf-8")
                 written.append(p)
         for loc in sorted(places):
             p = self.root / "places" / f"place-{slug(loc)}.md"
-            p.write_text(self._place_md(loc, event_ids, live))
+            p.write_text(self._place_md(loc, event_ids, live), encoding="utf-8")
             written.append(p)
         return written
 

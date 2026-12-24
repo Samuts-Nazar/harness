@@ -152,7 +152,7 @@ def test_report_names_growth_provider_and_cut_lines_are_skipped(tmp_path):
                           {"stage": "judge", "start": 0, "end": 1, "tags": ["x"], "escalation_s": 0.5}]}
     for i in range(20):
         timings.append(tmp_path, r(i))
-    with (tmp_path / timings.FILE).open("a") as f:
+    with (tmp_path / timings.FILE).open("a", encoding="utf-8") as f:
         f.write('{"first_wo')
     rows = timings.load(tmp_path)
     assert len(rows) == 20

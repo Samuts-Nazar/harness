@@ -88,7 +88,7 @@ def main() -> None:
     print(f"total spend ${stack.spend.total:.4f} over {stack.spend.calls} paid calls")  # type: ignore[union-attr]
     out = pathlib.Path(os.environ.get("SESSION_OUT", tempfile.mkdtemp())) / "session.json"
     out.write_text(json.dumps({"rows": rows, "stats": stats, "transcript": game.transcript,
-                               "records": records}, ensure_ascii=False, indent=1))
+                               "records": records}, ensure_ascii=False, indent=1), encoding="utf-8")
     print("saved", out)
 
 

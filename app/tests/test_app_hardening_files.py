@@ -53,7 +53,7 @@ def test_a_failed_write_of_the_current_pointer_keeps_the_saved_game_current(monk
     def full_disk(path, *a, **k):
         if not path.name.startswith("current"):
             return real(path, *a, **k)
-        open(path, "w").close()  # the file is already truncated when the write fails
+        open(path, "w", encoding="utf-8").close()  # the file is already truncated when the write fails
         raise OSError(28, "No space left on device")
 
     monkeypatch.setattr(Path, "write_text", full_disk)

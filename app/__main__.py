@@ -1,10 +1,14 @@
-"""Run the app:  nix develop --command python -m app [--live | --local] [--host 0.0.0.0] [--port 8765]
+"""Run the app (Windows: start.bat):  python -m app [--live | --local] [--host 0.0.0.0] [--port 8765]
 
 --local plays every role on a local llama.cpp server (start it first: docs/local-llm.md); no key,
 no network, no cost:  python -m app --local [--local-url URL] [--local-model NAME]"""
 from __future__ import annotations
 
 import argparse
+import socket
+import sys
+import threading
+import webbrowser
 from pathlib import Path
 
 import uvicorn
@@ -17,6 +21,17 @@ from .campaigns import CAMPAIGNS, open_campaign
 from .game import Game
 from .server import create_app
 from .stacks import LOCAL_MODEL, LOCAL_TIMEOUT_S, fake_stack, live_stack, local_stack
+
+
+def lan_address() -> str:
+    """This computer's address in the home network, for the phone. Nothing is sent: connecting a
+    UDP socket only makes the system choose the network card."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.168.255.255", 9))
+            return str(s.getsockname()[0])
+    except OSError:
+        return "<IP-ноутбука>"
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -32,6 +47,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                     help=f"seconds to wait for one local answer (default {LOCAL_TIMEOUT_S:g})")
     ap.add_argument("--host", default="127.0.0.1", help="0.0.0.0 to reach it from the phone over the LAN")
     ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--open", action="store_true", help="open the page in this computer's browser")
     ap.add_argument("--pace", type=float, default=0.25, help="seconds per streamed word")
     ap.add_argument("--campaigns", default=None, help="folder of saved campaigns (default: campaigns/)")
     ap.add_argument("--campaign", choices=("vizima", "inn"), default="vizima",
@@ -58,6 +74,9 @@ def make_stack(a: argparse.Namespace) -> campaigns.Stack:
 
 def main(argv: list[str] | None = None) -> None:
     a = parse_args(argv)
+    for out in (sys.stdout, sys.stderr):  # a console without Ukrainian letters must not stop the game
+        if hasattr(out, "reconfigure"):
+            out.reconfigure(errors="replace")
 
     campaigns.DIALOGUE = a.dialogue  # read when a campaign is opened
     stack = make_stack(a)
@@ -83,7 +102,14 @@ def main(argv: list[str] | None = None) -> None:
     label = ("LIVE (spends money, cap $%.2f)" % a.budget if a.live else
              f"LOCAL ({a.local_model} at {a.local_url})" if a.local else "offline fake")
     print(f"[mode: {label}]")
-    print(f"open http://{'<IP-ноутбука>' if a.host == '0.0.0.0' else a.host}:{a.port}/")
+    here = "127.0.0.1" if a.host == "0.0.0.0" else a.host
+    print(f"open http://{here}:{a.port}/")
+    if a.host == "0.0.0.0":
+        print(f"phone (same Wi-Fi): http://{lan_address()}:{a.port}/")
+    if a.open:
+        opener_timer = threading.Timer(1.0, webbrowser.open, (f"http://{here}:{a.port}/",))
+        opener_timer.daemon = True
+        opener_timer.start()
     # an open page holds its event stream for ever: a stop does not wait for it
     uvicorn.run(create_app(game), host=a.host, port=a.port, log_level="warning",
                 timeout_graceful_shutdown=2)
