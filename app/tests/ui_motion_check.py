@@ -146,6 +146,21 @@ def touch(page: Page, cdp) -> None:
     page.wait_for_function("() => !document.getElementById('sheet').open")
 
 
+def palettes(page: Page) -> None:
+    ink = "getComputedStyle(document.querySelector('#legend .lg')).color"
+    page.click("#btnMenu")
+    page.click("[data-open=text]")
+    dark = page.evaluate(ink)
+    page.click("[data-pick=parchment]")
+    assert page.evaluate(ink) != dark, "a light page has darker inks"
+    page.reload()
+    page.wait_for_selector("#legend .lg")
+    assert page.evaluate("root.dataset.theme") == "parchment", "the choice survives a reload"
+    got = page.evaluate("""() => { setTheme('auto');
+        return ['12:00', '19:00', '23:30', '06:00'].map((h) => (setClock('день 1 · ' + h), root.dataset.theme)) }""")
+    assert got == ["parchment", "evening", "night", "evening"], got
+
+
 def keyboard(page: Page) -> None:
     press = page.keyboard.press
     page.focus("#btnMenu")
@@ -218,7 +233,7 @@ def main() -> None:
     phone = {"viewport": {"width": 390, "height": 844}, "is_mobile": True, "has_touch": True, "locale": "uk-UA"}
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM") or None)
-        for name, opts, check in (("touch", phone, touch), ("keyboard", {"viewport": {"width": 390, "height": 844}}, keyboard),
+        for name, opts, check in (("touch", phone, touch), ("palettes", phone, palettes), ("keyboard", {"viewport": {"width": 390, "height": 844}}, keyboard),
                                   ("reduced motion", {**phone, "reduced_motion": "reduce"}, calm),
                                   ("laptop", {"viewport": {"width": 1280, "height": 800}}, laptop)):
             ctx = browser.new_context(**opts)

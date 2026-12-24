@@ -1,0 +1,19 @@
+/* The other palettes. «Вечір» is :root in style.css. The same names, other values; a selector
+   without `html` also lets a button in the menu show its own palette. A test checks the contrast of
+   each one, the characters' inks included (LIGHT_INKS in app.js for the light papers). */
+[data-theme="evening"] { --paper: #1c1916; --ink: #e9dec9; --muted: #a89a82; --you: #dcb978; --line2: rgba(236, 224, 202, .20); }
+[data-theme="parchment"] { color-scheme: light;
+  --paper: #efe5cf; --paper2: #f8f0df; --paper3: #e2d5b9; --side: #e7dbc2; --ink: #2b2118; --soft: #55473a; --muted: #68594a; --you: #8a2f1f; --you2: #a03a28; --onyou: #fff3e2; --danger: #a3301f; --alert: #f3cdc2; --onalert: #5a1a10; --leaf: #fffaf0; --onleaf: #2b2118; --leafnote: #6b5b48; --veil: rgba(60,44,28,.42);
+  --line: rgba(43, 33, 24, .14); --line2: rgba(43, 33, 24, .26); }
+[data-theme="frost"] { color-scheme: light;
+  --paper: #e9eef0; --paper2: #f7fafb; --paper3: #d6dfe3; --side: #dfe7ea; --ink: #17242b; --soft: #3c4e57; --muted: #4d5f68; --you: #0f5f6b; --you2: #167381; --onyou: #f0fbfc; --danger: #a02c3a; --alert: #f3ccd1; --onalert: #551019; --leaf: #ffffff; --onleaf: #17242b; --leafnote: #52646d; --veil: rgba(24,40,50,.40);
+  --line: rgba(23, 36, 43, .14); --line2: rgba(23, 36, 43, .26); }
+[data-theme="night"] { color-scheme: dark;
+  --paper: #0f1420; --paper2: #1a2131; --paper3: #273043; --side: #0b0f19; --ink: #dfe5f0; --soft: #b3bdce; --muted: #929db1; --you: #ebdcb4; --you2: #f6ebcb; --onyou: #1d1a10; --danger: #f09aa0; --alert: #47202b; --onalert: #ffdbe0; --leaf: #cfd8e6; --onleaf: #182033; --leafnote: #4c5a72; --veil: rgba(4,7,14,.66);
+  --line: rgba(223, 229, 240, .10); --line2: rgba(223, 229, 240, .20); }
+[data-theme="forest"] { color-scheme: dark;
+  --paper: #131b16; --paper2: #1e2821; --paper3: #2c382f; --side: #0f1612; --ink: #e3e8d8; --soft: #bac4ae; --muted: #98a48e; --you: #c3cf74; --you2: #d3de8c; --onyou: #1a2008; --danger: #f0a08c; --alert: #48271c; --onalert: #ffdfd3; --leaf: #dfe0c4; --onleaf: #222a1c; --leafnote: #58614a; --veil: rgba(6,10,7,.64);
+  --line: rgba(227, 232, 216, .10); --line2: rgba(227, 232, 216, .20); }
+[data-theme="coal"] { color-scheme: dark;
+  --paper: #0c0c0d; --paper2: #1a1a1c; --paper3: #29292c; --side: #070708; --ink: #ececec; --soft: #bdbdc0; --muted: #98989d; --you: #ff6b4f; --you2: #ff8a72; --onyou: #260d03; --danger: #ff9d94; --alert: #4a1d1a; --onalert: #ffdcd8; --leaf: #dededb; --onleaf: #1d1d1d; --leafnote: #5a5a5c; --veil: rgba(0,0,0,.70);
+  --line: rgba(236, 236, 236, .10); --line2: rgba(236, 236, 236, .20); }

@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="/static/fonts.css">
 <link rel="stylesheet" href="/static/icons.css">
 <link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/themes.css">
 </head>
 <body data-phase="loading">
 <div id="app">
@@ -106,7 +107,7 @@
     <button class="card" type="button" data-open="people"><span class="card-t">Люди</span><span class="card-s" id="cardPeople"></span><i class="i i-people"></i></button>
     <button class="card" type="button" data-open="places"><span class="card-t">Куди піти</span><span class="card-s" id="cardPlaces"></span><i class="i i-places"></i></button>
     <div class="tiles">
-      <button class="tile" type="button" data-open="text"><i class="i i-text"></i><span>Текст</span></button>
+      <button class="tile" type="button" data-open="text"><i class="i i-text"></i><span>Вигляд</span></button>
       <button class="tile" type="button" id="btnNewGame"><i class="i i-games"></i><span>Нова гра</span></button>
       <button class="tile" type="button" data-open="more"><i class="i i-more"></i><span>Ще</span></button>
       <button class="tile" type="button" id="drawerClose" aria-label="Закрити меню"><i class="i i-close"></i><span>Закрити</span></button>
@@ -134,8 +135,13 @@
         <ul id="places"></ul>
         <p class="note" id="placesNone" hidden>На карті немає позначених переходів з цього місця. Просто напишіть, куди йдете: «іду до …».</p>
       </section>
-      <section class="dsec" id="secText" data-title="Текст">
-        <h2>Текст</h2>
+      <section class="dsec" id="secText" data-title="Вигляд">
+        <h2>Вигляд</h2>
+        <h3 class="sub">Палітра</h3>
+        <div id="themes" class="themes" role="group" aria-label="Палітра"></div>
+        <h3 class="sub">Літери</h3>
+        <div id="faces" class="sizes faces" role="group" aria-label="Літери"></div>
+        <h3 class="sub">Розмір</h3>
         <div id="sizes" class="sizes" role="group" aria-label="Розмір тексту"></div>
         <button id="btnNames" class="opt switch" type="button" aria-pressed="true"><i class="i i-names"></i><span>Імена біля реплік</span><b class="knob"></b></button>
       </section>

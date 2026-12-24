@@ -5,6 +5,11 @@ const feed = $("feed");
 const root = document.documentElement;
 // The eight inks offered by the picker: the palette of app/inks.py (a test keeps them equal).
 const PALETTE = ["#e8a87c", "#8fb8e8", "#a8d49a", "#e89ab8", "#c8a8f0", "#e8d27c", "#7cd4cc", "#e8887c"];
+// the same eight inks for a light page, darker so that they read there (themes.css); the server and
+// the campaign keep the palette above, only what is painted changes
+const LIGHT_INKS = ["#8a4a10", "#1f5688", "#2f6428", "#97284f", "#663b98", "#6b5300", "#0b605a", "#a32c1f"];
+const THEMES = [["evening", "Вечір"], ["night", "Ніч"], ["forest", "Ліс"], ["coal", "Вугілля"], ["parchment", "Пергамент"], ["frost", "Іній"]];
+const LIGHT = new Set(["parchment", "frost"]);
 const INK_NAMES = ["Бурштин", "Блакить", "Зелень", "Рожа", "Бузок", "Золото", "Бірюза", "Корал"];
 const PLACEHOLDER_IDLE = "Що скажете чи зробите";
 const PLACEHOLDER_TALK = "Напишіть, щоб перебити";
@@ -42,9 +47,14 @@ function store(key, val) {   // per-viewer conveniences only; the page works wit
 // -- inks ---------------------------------------------------------------------------------
 const safeTok = (t) => String(t || "").replace(/[^A-Za-z0-9_-]/g, "");
 const inkVar = (tok) => "var(--ink-" + safeTok(tok) + ", var(--ink-none))";
+let lightPage = false;
+function shownInk(ink, light = lightPage) {
+  const i = PALETTE.indexOf(String(ink).toLowerCase());
+  return light && i >= 0 ? LIGHT_INKS[i] : ink;
+}
 function setInk(tok, ink) {   // one custom property per character: every line of theirs follows
   if (!tok || !ink) return;
-  root.style.setProperty("--ink-" + safeTok(tok), ink);
+  root.style.setProperty("--ink-" + safeTok(tok), shownInk(ink));
   if (cast[tok]) cast[tok].ink = ink;
 }
 async function loadCast() {
@@ -64,7 +74,12 @@ async function loadCast() {
 
 const nearEnd = () => feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
 const syncDown = () => { $("btnDown").hidden = nearEnd() || feed.classList.contains("menu-open"); };
-feed.addEventListener("scroll", syncDown, { passive: true });
+let wasEnd = true;   // the names and the ideas arrive later and take room: a page read to the end stays there
+feed.addEventListener("scroll", () => { wasEnd = nearEnd(); syncDown(); }, { passive: true });
+if (typeof ResizeObserver === "function") new ResizeObserver(() => {
+  if (wasEnd && !feed.classList.contains("menu-open")) feed.scrollTop = feed.scrollHeight;
+  syncDown();
+}).observe(feed);
 $("btnDown").addEventListener("click", () => {
   feed.scrollTo({ top: feed.scrollHeight, behavior: CALM.matches ? "auto" : "smooth" });
 });
@@ -247,11 +262,11 @@ function swapSheet(fill) {
 }
 function swatches(tok) {
   const c = cast[tok] || { ink: "" };
-  const now = (c.ink || getComputedStyle(root).getPropertyValue("--ink-" + safeTok(tok))).trim().toLowerCase();
+  const now = String(c.ink || "").trim().toLowerCase();
   const sw = el("div", "sw"); sw.setAttribute("role", "group"); sw.setAttribute("aria-label", "Колір чорнила");
   PALETTE.forEach((ink, i) => {
     const b = el("button"); b.type = "button"; b.dataset.ink = ink;
-    b.style.setProperty("--sw", ink);
+    b.style.setProperty("--sw", shownInk(ink));
     b.setAttribute("aria-label", INK_NAMES[i]);
     b.title = INK_NAMES[i];
     b.setAttribute("aria-pressed", String(ink === now));
@@ -675,15 +690,39 @@ function skyAt(h) {
   return { colors: a.slice(1).map((c, i) => blend(c, b[i + 1], k)), day, x: 262 + t * 116, y: 88 - Math.sin(t * Math.PI) * 32,
     night: Math.max(0, Math.min(1, h < 12 ? (6.5 - h) / 1.5 : (h - 19) / 2)) };
 }
+let clockText = "";
 function setClock(text) {
+  clockText = text;
   $("clock").textContent = text + tag;
   const m = /(\d{1,2}):(\d{2})/.exec(text || "");
   if (!m) return;
-  const s = skyAt(Number(m[1]) + Number(m[2]) / 60), at = (id, k, v) => $(id).setAttribute(k, v);
+  hour = Number(m[1]) + Number(m[2]) / 60;
+  if (theme === "auto") paintTheme();
+  const s = skyAt(hour), at = (id, k, v) => $(id).setAttribute(k, v);
+  if (lightPage) s.colors = s.colors.map((c, i) => blend(c, "#f4efe4", i < 3 ? .5 : .35));   // the title stays readable on it
   ["skyA", "skyB", "skyC"].forEach((id, i) => at(id, "stop-color", s.colors[i]));
   at("ridgeA", "fill", blend(s.colors[2], s.colors[3], .7)); at("ridgeB", "fill", s.colors[3]); at("ridgeC", "fill", s.colors[4]);
   at("orb", "cx", s.x.toFixed(1)); at("orb", "cy", s.y.toFixed(1)); at("orb", "fill", s.day ? "#f7dfa8" : "#e4e2d6");
   at("stars", "opacity", s.night.toFixed(2)); at("lights", "opacity", (.15 + .85 * s.night).toFixed(2));
+}
+// -- the palette: one of THEMES, or "auto", which follows the hour of the story ----------------
+let theme = "evening", hour = 20;
+const byHour = (h) => (h >= 7 && h < 18 ? "parchment" : h >= 5 && h < 21 ? "evening" : "night");
+function paintTheme() {
+  const name = theme === "auto" ? byHour(hour) : theme;
+  if (root.dataset.theme === name) return false;
+  root.dataset.theme = name;
+  lightPage = LIGHT.has(name);
+  for (const c of Object.values(cast)) setInk(c.tok, c.ink);
+  const meta = document.querySelector ? document.querySelector("meta[name=theme-color]") : null;
+  if (meta) meta.content = getComputedStyle(root).getPropertyValue("--paper").trim();
+  return true;
+}
+function setTheme(name) {
+  theme = name;
+  const changed = paintTheme();
+  for (const b of $("themes").children) b.setAttribute("aria-pressed", String(b.dataset.pick === name));
+  if (changed) { if (clockText) setClock(clockText); refreshSections(); }
 }
 function showError(msg) { const e = $("errbar"); e.textContent = msg; e.hidden = !msg; }
 
@@ -1096,6 +1135,30 @@ for (const [size, name, px] of SIZES) {
   b.addEventListener("click", () => { setSize(size); store("size", size); });
   $("sizes").appendChild(b);
 }
+for (const [name, label] of [...THEMES, ["auto", "За годиною в грі"]]) {   // each button is painted in its own palette
+  const b = el("button", "theme" + (name === "auto" ? " auto" : "")); b.type = "button"; b.dataset.pick = name;
+  b.append(el("span", "", label));
+  if (name === "auto") b.append(el("small", "", "удень Пергамент, увечері Вечір, уночі Ніч"));
+  else {
+    b.dataset.theme = name;
+    const inks = el("span");
+    for (const i of [0, 1, 2, 4]) { const d = el("i", "drop"); d.style.setProperty("--c", shownInk(PALETTE[i], LIGHT.has(name))); inks.append(d); }
+    b.append(inks);
+  }
+  b.addEventListener("click", () => { setTheme(name); store("theme", name); });
+  $("themes").appendChild(b);
+}
+setTheme([...THEMES.map((x) => x[0]), "auto"].includes(store("theme")) ? store("theme") : "evening");
+function setFace(face) {
+  root.dataset.face = face;
+  for (const b of $("faces").children) b.setAttribute("aria-pressed", String(b.dataset.face === face));
+}
+for (const [face, label] of [["serif", "Книжкові"], ["sans", "Прості"]]) {
+  const b = el("button", "", label); b.type = "button"; b.dataset.face = face;
+  b.addEventListener("click", () => { setFace(face); store("face", face); });
+  $("faces").appendChild(b);
+}
+setFace(store("face") === "sans" ? "sans" : "serif");
 setSize(SIZES.some((x) => x[0] === store("size")) ? store("size") : "m");
 
 // true when a new campaign began; else the reason is shown

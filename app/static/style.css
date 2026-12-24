@@ -11,10 +11,17 @@
   --soft: #c9bba2;       /* secondary text */
   --muted: #a89a82;      /* time, notes, placeholders */
   --you: #dcb978;        /* the player's own accent: their words, the primary action, focus */
+  --you2: #e8c98d;       /* the primary action under a pointer */
+  --onyou: #241a0c;      /* text on the accent */
+  --side: #181512;       /* the panel beside the page on a laptop */
   --danger: #ec9a8c;
+  --alert: #43231d; --onalert: #ffdcd3;
+  --leaf: #e5d8bc; --onleaf: #2c2319; --leafnote: #6a5a43;   /* a letter or a note in the hand */
+  --veil: rgba(12, 10, 8, .62);
   --ink-none: var(--ink); /* a character whose ink has not arrived yet */
   --serif: "Alegreya", "Noto Serif", "DejaVu Serif", Georgia, serif;
   --sans: "Alegreya Sans", "Noto Sans", "DejaVu Sans", system-ui, sans-serif;
+  --read: var(--serif);  /* the story's own letters: «Літери» in the menu */
   --mono: ui-monospace, "Cascadia Mono", "DejaVu Sans Mono", monospace;
   --col: 38rem;          /* the text column */
   --tap: 44px;
@@ -22,11 +29,12 @@
   --ease: cubic-bezier(.22, 1, .36, 1);
   --t1: 140ms; --t2: 220ms; --t3: 340ms; --step: 30ms;
 }
+html[data-face="sans"] { --read: var(--sans); }
 html[data-size="s"] { --fs: 16px; }
 html[data-size="l"] { --fs: 21px; }
 html[data-size="xl"] { --fs: 24px; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink); overflow: hidden; }
+html, body { margin: 0; height: 100%; background: var(--paper); transition: background-color var(--t3); color: var(--ink); overflow: hidden; }
 body { font: 400 16px/1.4 var(--sans); overscroll-behavior: none; }
 button, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; background: none; border: 0; padding: 0; text-align: inherit; }
@@ -69,7 +77,7 @@ h2, h3, h4, p { margin: 0; font-weight: 400; }
 /* -- the page ------------------------------------------------------------------------------ */
 #feed { overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; scrollbar-color: var(--paper3) transparent;
   scrollbar-width: thin; }
-.page { padding: 12px 16px 24px; font: 400 var(--fs)/1.6 var(--serif); text-wrap: pretty; }
+.page { padding: 12px 16px 24px; font: 400 var(--fs)/1.6 var(--read); text-wrap: pretty; }
 .page > * { max-width: var(--col); margin: 0 auto .75em; overflow-wrap: break-word; }
 .page > .me { margin-top: 1.5em; margin-bottom: 1.1em; color: var(--you); font-style: italic; }
 .me .said { font-style: normal; }
@@ -81,8 +89,8 @@ h2, h3, h4, p { margin: 0; font-weight: 400; }
 .who { display: none; color: var(--c, var(--muted)); font-style: italic; }   /* the speaker's name: shown by body.names */
 body.names .who { display: inline; }
 .act .act-text { font-style: italic; }
-.page > .read { margin-block: 1.2em; padding: 16px 20px; border-radius: 4px; background: #e5d8bc; color: #2c2319; }   /* a real sheet in the hand */
-.read .read-label { display: block; margin-bottom: 6px; font: 400 14px/1.3 var(--sans); color: #6a5a43; }
+.page > .read { margin-block: 1.2em; padding: 16px 20px; border-radius: 4px; background: var(--leaf); color: var(--onleaf); }   /* a real sheet in the hand */
+.read .read-label { display: block; margin-bottom: 6px; font: 400 14px/1.3 var(--sans); color: var(--leafnote); }
 .read .read-text { white-space: pre-line; }
 .page > .read-none { padding: 0; background: none; color: var(--muted); font-style: italic; }
 .read-none .read-label { color: var(--muted); font-style: normal; }
@@ -108,14 +116,14 @@ body.names .who { display: inline; }
   font: 500 16px/1.2 var(--sans); display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   transition: background-color var(--t1), transform var(--t1); }
 .btn:active { transform: scale(.98); }
-.btn.primary { background: var(--you); border-color: transparent; color: #241a0c; }
+.btn.primary { background: var(--you); border-color: transparent; color: var(--onyou); }
 .btn.primary:disabled { opacity: .5; }
-.btn.danger { background: #57291f; border-color: transparent; color: #ffe0d8; }
+.btn.danger { background: var(--alert); border-color: transparent; color: var(--onalert); }
 .btn.wide { width: 100%; margin-top: 20px; }
 .note { color: var(--muted); font-size: 15px; line-height: 1.45; }
 
 #errbar { width: calc(100% - 32px); max-width: var(--col); margin: 0 auto 8px; padding: 10px 14px; border-radius: 10px;
-  background: #43231d; color: #ffdcd3; }
+  background: var(--alert); color: var(--onalert); }
 
 /* -- bottom: suggestions, the field, the menu in the thumb's corner -------------------------- */
 #dock { position: relative; width: 100%; max-width: calc(var(--col) + 32px); margin: 0 auto;
@@ -149,7 +157,7 @@ body.names .who { display: inline; }
   color: var(--ink); max-height: 160px; }
 #input::placeholder { color: var(--muted); }
 #input:focus-visible { outline: none; }
-.send { background: var(--you); color: #241a0c; }
+.send { background: var(--you); color: var(--onyou); }
 .send:active { background: var(--you); }
 .send:disabled { background: none; color: var(--muted); opacity: .6; cursor: default; }
 .menu { width: 50px; height: 50px; border-radius: 14px; background: var(--paper2); box-shadow: inset 0 0 0 1px var(--line);
@@ -165,7 +173,7 @@ dialog { color: var(--ink); font-family: var(--sans); }
   overflow: visible; max-height: none; transition: transform var(--t3) var(--ease); }
 .sheet::after { content: ""; position: absolute; z-index: -1; inset: 0 0 -100vh; border-radius: 20px 20px 0 0; background: var(--paper2);
   box-shadow: inset 0 1px 0 var(--line2); }
-.sheet::backdrop { background: rgba(12, 10, 8, .5); }
+.sheet::backdrop { background: var(--veil); }
 .sheet .grip { padding: 24px 20px 8px; }
 .sheet-h:focus-visible { outline: none; }   /* focus only starts the reading here */
 .sheet-h { color: var(--soft); font-size: 15px; }
@@ -188,7 +196,7 @@ dialog { color: var(--ink); font-family: var(--sans); }
       Adapted from open-ui 1313653372 (Apple Books menu) and 1544002577 (Family sheet morph). --- */
 .pop { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0;
   background: none; overflow: hidden; }
-.pop::backdrop { background: rgba(12, 10, 8, .62); opacity: 0; transition: opacity var(--t2); }
+.pop::backdrop { background: var(--veil); opacity: 0; transition: opacity var(--t2); }
 .pop.on::backdrop { opacity: 1; }
 .stack { position: absolute; right: var(--ax, 16px); bottom: var(--ay, 12px); width: min(320px, calc(100vw - 32px)); display: grid; gap: 8px; }
 .card, .tiles { opacity: 0; transform: translateY(calc((4 - var(--n)) * 20px)) scale(.72); transform-origin: 100% 100%;
@@ -267,9 +275,23 @@ dialog { color: var(--ink); font-family: var(--sans); }
 .switch .knob::after { content: ""; position: absolute; top: 4px; left: 4px; width: 18px; height: 18px; border-radius: 50%; background: var(--soft);
   transition: transform var(--t2) var(--ease), background-color var(--t1); }
 .switch[aria-pressed="true"] .knob { background: var(--you); }
-.switch[aria-pressed="true"] .knob::after { transform: translateX(18px); background: #241a0c; }
+.switch[aria-pressed="true"] .knob::after { transform: translateX(18px); background: var(--onyou); }
 .ask { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; padding: 16px; border-radius: 12px; background: var(--paper); }
 .ask p { flex: 1 1 100%; margin-bottom: 4px; color: var(--soft); }
+
+.themes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.theme { display: grid; gap: 6px; min-height: 76px; padding: 10px 12px; border-radius: 12px; background: var(--paper); color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--line2); font: 400 17px/1.2 var(--serif); text-align: left; }
+.theme span:last-child { display: flex; gap: 6px; align-items: center; }
+.theme .drop { width: 10px; height: 10px; }
+.theme[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--you); }
+.theme.auto { grid-column: 1 / -1; min-height: 56px; }
+.theme small { color: var(--muted); font: 400 14px/1.3 var(--sans); }
+.faces { grid-template-columns: 1fr 1fr; }
+.faces button { height: 48px; font-size: 18px; }
+.faces button[data-face="sans"] { font-family: var(--sans); }
+.sub { margin: 16px 0 8px; color: var(--muted); font: 400 14px/1.3 var(--sans); }
+.sub:first-of-type { margin-top: 0; }
 
 /* -- full-screen pages: a new game, the final chronicle, debug ------------------------------- */
 .overlay { position: absolute; inset: 0; z-index: 20; overflow-y: auto; background: var(--paper);
@@ -302,9 +324,9 @@ dialog { color: var(--ink); font-family: var(--sans); }
 .ng-card dd { margin: 0; overflow-wrap: anywhere; }
 .ng-card ul { margin: 4px 0 0; padding-left: 20px; color: var(--soft); }
 .ng-card .note { margin-top: 12px; }
-.ng-err { margin: 8px 0; padding: 10px 14px; border-radius: 10px; background: #43231d; color: #ffdcd3; }
+.ng-err { margin: 8px 0; padding: 10px 14px; border-radius: 10px; background: var(--alert); color: var(--onalert); }
 .ng-err b, .ng-warn b { font: 400 14px var(--mono); }
-.ng-err .fix { display: block; margin-top: 4px; color: #f0cfc4; }
+.ng-err .fix { display: block; margin-top: 4px; color: inherit; }
 .ng-warn { margin: 8px 0; color: var(--soft); }
 #finaleBody { font: 400 var(--fs)/1.6 var(--serif); }
 #finaleBody p { margin-bottom: .75em; }
@@ -324,7 +346,7 @@ dialog { color: var(--ink); font-family: var(--sans); }
 
 @media (hover: hover) {
   .ic:hover, .opt:hover, .sg:hover, .card:hover, .tile:hover, .sw button:hover, .btn.ghost:hover { background-color: var(--paper3); }
-  .send:not(:disabled):hover, .btn.primary:hover { background-color: #e8c98d; }
+  .send:not(:disabled):hover, .btn.primary:hover { background-color: var(--you2); }
   .send:disabled:hover { background: none; }
   .dsec .opt:hover { background: none; color: var(--you); }
   .ng-pick:hover span, .where:hover #clock, #places button:hover { color: var(--you); }
@@ -353,7 +375,7 @@ dialog { color: var(--ink); font-family: var(--sans); }
   html[data-size="xl"] { --fs: 26px; }
   #app { grid-template-columns: minmax(0, 1fr) 368px; }
   #app > * { grid-column: 1; }
-  #side { display: block; grid-area: 1 / 2 / -1; overflow-y: auto; padding: 8px 28px 32px; background: #181512; scrollbar-width: thin;
+  #side { display: block; grid-area: 1 / 2 / -1; overflow-y: auto; padding: 8px 28px 32px; background: var(--side); scrollbar-width: thin;
     scrollbar-color: var(--paper3) transparent; }
   #side .dsec { padding: 24px 0 20px; border-top: 1px solid var(--line); }
   #side .dsec:first-child { border-top: 0; }
