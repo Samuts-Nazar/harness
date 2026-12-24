@@ -12,7 +12,7 @@ import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Collection, Sequence
 
 from .agents import AgentRegistry, Intents, OffscreenUpdater, StubOffscreenUpdater
 from .attitudes import Attitudes, Notices
@@ -26,7 +26,7 @@ from .director import (
 )
 from .eventlog import EventLog
 from .relations import SEED_VALUES
-from .extractor import Diff, DiffValidationError, parse_diff, validate_diff
+from .extractor import Diff, DiffValidationError, diff_schema, parse_diff, validate_diff
 from .facts import FactStore
 from .glossary import Glossary
 from .judge import (
@@ -34,11 +34,13 @@ from .judge import (
 )
 from . import knowledge, relations
 from .memory import CharacterMemory, MemoryDeriver, MemoryWriter
+from .move import Move, decide_move, unfounded
 from .names import INTRODUCED, OVERHEARD, PLAYER_SAID, TOLD as NAME_TOLD, Names, name_player
 from .player_guard import PLAYER_ACT_Q, flag_player_acts, split_sentences, strip_player_quotes
 from .player_input import (
     ACTION as PART_ACTION, SPEECH as SPEECH_PART, Part, has_action, render_for_model, split_input,
 )
+from .linecheck import claims, dashes, faults
 from .models import (
     ACTION as ACTION_EVENT,
     CORRECTION,
@@ -94,6 +96,9 @@ UNKNOWN_CLAIM_Q = (
     "Does the line assert a fact about the world or other people that this "
     "character had no channel to learn from what they know? Ignore greetings, "
     "questions, opinions and general common sense.")
+
+NO_SPEECH = ("Somebody spoke in it, in quotes, after a dash or retold. Nobody speaks in your text: "
+             "write only what is seen, heard and done, and stop before anyone answers.")
 
 _OBSERVED = {  # how an observer sees a newly observable element
     "injury": "{who} is visibly injured: {item}",
@@ -194,10 +199,11 @@ class _NpcPrep:
     known_names: frozenset[str] = frozenset()  # snapshot of the names this NPC knows
     player_known: frozenset[str] = frozenset()  # and the player character's
     instruction: str | None = None  # the closing instruction with a response shape (living mode)
+    gesture: bool = False  # an action without words is asked for
 
-    def messages(self, heard: Sequence[str] = (),
-                 notes: Sequence[str] = ()) -> list[dict[str, str]]:
-        return self.view.messages(heard, notes, self.instruction)
+    def messages(self, heard: Sequence[str] = (), notes: Sequence[str] = (),
+                 move: Move | None = None) -> list[dict[str, str]]:
+        return self.view.messages(heard, notes, self.instruction, move)
 
     def check_prefix(self, heard: Sequence[str] = ()) -> str:
         return self.view.check_prefix(heard)  # judge state up to "Line: "
@@ -307,6 +313,7 @@ class Engine:
         world_profile: WorldProfile | None = None,
         world: str | None = None,
         rung_seeds: dict[str, str] | None = None,
+        guided: bool = False,
     ) -> None:
         """`player_unlimited` (task 17): the player's declared acts happen as declared; the
         narrator and the extractor must not soften them. `parallel`: run the independent calls of a turn concurrently. None (default): only if
@@ -340,7 +347,11 @@ class Engine:
         bounds follow its length bins.
         `world`: the world folder (`worlds/<world>`) whose character portraits NPCs may play
         (harness/portrait.py; `bind_portrait`). `rung_seeds`: each NPC's starting rung toward the
-        player (stored with the campaign settings)."""
+        player (stored with the campaign settings).
+        `guided`: the engine does the thinking a weak model skips. What an NPC does with the last
+        thing said, and the record it rests on, are judged before the line is written
+        (harness/move.py); the prompts are short; a passage with a fault code can see
+        (harness/linecheck.py) is asked for again, and every rejected try is told why."""
         if narration not in ("prose", "json"):
             raise ValueError(f"narration must be 'prose' or 'json', not {narration!r}")
         if dialogue not in ("living", "classic"):
@@ -366,7 +377,9 @@ class Engine:
         self.output_language, self.record_language = output_language, record_language
         self.narration, self.glossary, self.max_speakers = narration, glossary, max_speakers
         self.hear_each_other = hear_each_other
-        self.style = style
+        self.style, self.guided = style, guided
+        if style is not None and guided:
+            style.lean = True
         self.outcomes_on = outcomes
         self.seed = seed  # makes non-canon NPCs reproducible (harness/npcgen.py)
         self.vitals = VitalsBook()
@@ -443,10 +456,13 @@ class Engine:
         (self.devlog if buf is None else buf).append({"kind": kind, **info})
 
     # -- model calls, workers -------------------------------------------
-    def _call(self, role: str, model: str, messages: list[dict[str, str]]) -> str:
+    def _call(self, role: str, model: str, messages: list[dict[str, str]],
+              schema: dict[str, Any] | None = None) -> str:
         """`provider.complete`; for a fast-lane role (narrator, NPC) not longer than
         `fast_timeout`. A call that is out of time is abandoned (its late answer is dropped) and
         raises `_Timeout`."""
+        if schema is not None and getattr(self.provider, "schemas", False):
+            return self.provider.complete(model, messages, schema=schema)  # type: ignore[call-arg]
         if self.fast_timeout is None or role not in FAST_ROLES:
             return self.provider.complete(model, messages)
         box: dict[str, Any] = {}
@@ -467,7 +483,8 @@ class Engine:
             raise box["err"]
         return box["out"]
 
-    def _complete(self, role: str, messages: list[dict[str, str]]) -> str:
+    def _complete(self, role: str, messages: list[dict[str, str]],
+                  schema: dict[str, Any] | None = None) -> str:
         """One model call for `role`; if it fails after retries, or a fast-lane call is out of
         time (note `model_timeout`), the role's fallback model (the same model once more when
         there is none)."""
@@ -475,7 +492,7 @@ class Engine:
         fallback = getattr(self.models, role + "_fallback", None)
         self.llm_calls.append(role)  # counted here, so any provider is counted
         try:
-            return self._call(role, model, messages)
+            return self._call(role, model, messages, schema)
         except _Timeout as e:
             retry = fallback or model
             self._note("model_timeout", role=role, model=model, seconds=self.fast_timeout,
@@ -490,7 +507,7 @@ class Engine:
                 raise
             self._note("model_fallback", role=role, model=model, fallback=fallback, error=str(e))
             self.llm_calls.append(role)
-            return self._call(role, fallback, messages)
+            return self._call(role, fallback, messages, schema)
 
     def _complete_text(self, role: str, messages: list[dict[str, str]]) -> str:
         """A creative call (narrator, NPC) whose output must stay in the output language's
@@ -769,9 +786,20 @@ class Engine:
             if leaked:  # the player character has not learned this name: describe, do not name
                 self._note("narrator_unknown_name", attempt=attempt,
                            names=[self.names.real(c) for c in leaked])
+                notes += self._told("You named a person whose name the player character does not "
+                                    "know: " + ", ".join(self.names.label(c) for c in leaked)
+                                    + ". Describe them, without a name.")
                 ok = False
             elif (has_speaker_line("\n".join(out.texts()), self._npc_names)
                     or has_dash_speech(out.description)):
+                notes += self._told(NO_SPEECH)
+                ok = False
+            elif self.guided and attempt < self.narrate_retries and (bad := faults(
+                    out.description, [player_text, *(t for _, t in self._prior_outputs(1 << 62)[-6:])],
+                    allowed=player_text, language=self.output_language)):
+                self._note("narrator_faulty", attempt=attempt, text=out.description,
+                           faults=[(f.kind, f.what) for f in bad])
+                notes += [f.fix for f in bad]
                 ok = False
             elif self.canon_guard is not None and (
                     why := self.canon_guard.check("\n".join(out.texts()), "narration")) is not None:
@@ -786,8 +814,10 @@ class Engine:
                 ok = False
             elif on_candidate is not None:
                 ok = on_candidate(self._valid_speakers(out))
+                notes += [] if ok else self._told(NO_SPEECH)
             else:
                 ok = not self._speech_judged("\n".join(out.texts()))
+                notes += [] if ok else self._told(NO_SPEECH)
             if ok:
                 return self._valid_speakers(out)
             self._unadmit(admitted)
@@ -815,6 +845,10 @@ class Engine:
         if late is not None:
             self._cast_admit(stripped, late[1], [], -1)
         return self._valid_speakers(stripped)
+
+    def _told(self, why: str) -> list[str]:
+        """The note for the narrator's next try (guided engine only)."""
+        return [why] if self.guided else []
 
     def _player_act_verdicts(self, sentences: list[str], player_text: str) -> list[bool]:
         """One batched judge call: does each sentence decide something for the player character
@@ -1075,6 +1109,17 @@ class Engine:
     def _suspicion(self, prep: _NpcPrep, line: str, heard: Sequence[str] = ()) -> float | None:
         """Probability that the line contains a claim the NPC had no channel to learn (network
         only); None when no judge could answer."""
+        if self.guided:
+            spoken = split_npc_output(line, self._name_words).speech
+            if not claims(spoken):
+                return 0.0  # only a question or a word or two: there is no claim to check
+            v = prep.view
+            try:
+                return unfounded(self.judge, v.name, v.known,
+                                 [*v.seen, *heard][-6:], spoken)
+            except JudgeError as e:
+                self._note("npc_check_unavailable", npc=prep.npc, error=str(e))
+                return None
         try:
             j = self.judge.yes_no(UNKNOWN_CLAIM_Q, prep.check_prefix(heard) + line,
                                   tag="unknown_claim")
@@ -1092,10 +1137,13 @@ class Engine:
         NPCs said earlier in this turn, which this NPC also heard. `notes`: what to fix from the
         start (a reply that was over its shape)."""
         tried: list[tuple[float, str]] = []
-        notes = list(notes)
-        for _ in range(self.check_retries + 1):
-            text = self._fix_names(
-                clean_npc_line(self._complete_text("npc", prep.messages(heard, notes))), "npc_line")
+        first_notes = notes = list(notes)
+        move = self._decide_move(prep, heard) if self.guided else None
+        for attempt in range(self.check_retries + 1):
+            text = self._fix_names(clean_npc_line(
+                self._complete_text("npc", prep.messages(heard, notes, move))), "npc_line")
+            if self.guided:
+                text = dashes(text)
             # without a style there is no book form: only a self-prefix is dropped
             tidy = tidy_speaker(text, [self.names.real(prep.npc), self.names.label(prep.npc)],
                                 self._name_words, book_form=self.style is not None)
@@ -1108,6 +1156,9 @@ class Engine:
             if why is not None:  # the call wrote for somebody else: not shown, no judge needed
                 tried.append((1.0, text))
                 self._note("npc_line_rejected", npc=prep.npc, text=text, suspicion=1.0, why=why)
+                if self.guided:
+                    notes = [*first_notes, f"You wrote for somebody else. Write only what "
+                             f"{self.ctx.name(prep.npc)} says and does."]
                 continue
             # a name this character has no channel to: certain leak, no judge needed
             leaked = self.names.unknown_mentioned(prep.npc, text, prep.view.heard_text(heard),
@@ -1127,11 +1178,23 @@ class Engine:
                 # never `why`: it quotes canon records the speaker may not know, some still to come
                 notes = ["Your line contradicts what is already established. Say less, or only what you know."]
                 continue
+            if self.guided and attempt < self.check_retries:
+                bad = faults(text, prep.view.heard_text(heard).split("\n"),
+                             allowed=prep.view.heard_text(heard), language=self.output_language)
+                if bad:  # not judged yet, so never chosen before a judged line
+                    tried.append((1.0, text))
+                    self._note("npc_line_faulty", npc=prep.npc, text=text,
+                               faults=[(f.kind, f.what) for f in bad])
+                    notes = [*first_notes, *(f.fix for f in bad)]
+                    continue
             p = self._suspicion(prep, text, heard)
             if p is None or p < self.npc_reject_p:
                 return self._mask_beats(text, prep)
             tried.append((p, text))
             self._note("npc_line_rejected", npc=prep.npc, text=text, suspicion=round(p, 3))
+            if self.guided:
+                notes = [*first_notes, f"You wrote: «{text}» You have no way of knowing that. Say "
+                         "only what stands under \"What you know\", or that you do not know."]
         best_p, best = min(tried, key=lambda c: c[0])  # ties: the earliest
         if self.names.unknown_mentioned(prep.npc, best, prep.view.heard_text(heard),
                                         prep.known_names):
@@ -1139,6 +1202,22 @@ class Engine:
         self._note("npc_lowest_suspicion", npc=prep.npc, text=best, suspicion=round(best_p, 3),
                    rejected=[t for _, t in tried])
         return self._mask_beats(best, prep)
+
+    def _decide_move(self, prep: _NpcPrep, heard: Sequence[str]) -> Move | None:
+        """What the NPC does now and on what record (network only; safe in a worker). None for a
+        gesture, or when no judge answers: the line is then written as in an unguided engine."""
+        v = prep.view
+        if prep.gesture or not (v.seen or heard):
+            return None
+        state = [k.replace("- (own condition) ", "- your own: ") for k in v.known
+                 if k.startswith("- (own condition)")]
+        try:
+            move = decide_move(self.judge, v.name, v.about, [*v.facts, *state], [*v.seen, *heard])
+        except JudgeError as e:
+            self._note("npc_move_unavailable", npc=prep.npc, error=str(e))
+            return None
+        self._note("npc_move", npc=prep.npc, move=move.kind, fact=move.fact)
+        return move
 
     def _mask_beats(self, text: str, prep: _NpcPrep) -> str:
         """The NPC's own beats ("Горст покрутив мідяк") are shown to the player: a name the player
@@ -1182,7 +1261,8 @@ class Engine:
         last: Exception | None = None
         for _ in range(self.extract_retries + 1):
             raw, first_raw = (first_raw, None) if first_raw is not None else (
-                self._complete("extractor", messages), None)
+                self._complete("extractor", messages if last is None else self._with_error(
+                    messages, last), self._diff_schema(sources)), None)
             try:
                 diff = validate_diff(
                     self._name_the_player(self._ids_for_names(self._fix_tree(parse_diff(raw)))),
@@ -1196,6 +1276,18 @@ class Engine:
             except DiffValidationError as e:
                 last = e
         raise ExtractionRejected(str(last))
+
+    def _diff_schema(self, sources: Collection[str]) -> dict[str, Any]:
+        sc = self.scene
+        return diff_schema(sources, {*sc.present, *sc.outside}, item_ids=self.ctx.item_ids)
+
+    @staticmethod
+    def _with_error(messages: list[dict[str, str]], e: Exception) -> list[dict[str, str]]:
+        """The same request with what was wrong with the last answer."""
+        end = messages[-1]
+        return [*messages[:-1], {**end, "content": end["content"] + "\n\nYour last answer could not "
+                                 f"be used: {str(e)[:200]}. Send the whole JSON object again, "
+                                 "corrected."}]
 
     @staticmethod
     def _segment_kind(key: str) -> tuple[str, str | None]:
@@ -1672,7 +1764,8 @@ class Engine:
         told to carry one small action (True) or none (False); a beat written anyway on a
         no-beat line is cut (note `beat_stripped`)."""
         prof = self.profiles.get(prep.npc) or CharacterProfile(prep.npc, prep.npc)
-        prep = replace(prep, instruction=self.ctx.npc_instruction(prof, shape, bounds, beat))
+        prep = replace(prep, instruction=self.ctx.npc_instruction(prof, shape, bounds, beat),
+                       gesture=shape is Shape.GESTURE)
         text = self._npc_line(prep)
         names = self._name_words
         fitted, how = fit_to_shape(text, shape, bounds, names=names)
@@ -2288,7 +2381,8 @@ class Engine:
         with self._slow_lock:
             self._slow = slow
             if defer_slow and self.parallel:
-                slow.raw = self._submit(self._complete, "extractor", slow.messages)
+                slow.raw = self._submit(self._complete, "extractor", slow.messages,
+                                        self._diff_schema([k for k, _ in slow.segments]))
         if not defer_slow:
             self.settle()
             if self.slow_failure is not None:

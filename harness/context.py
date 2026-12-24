@@ -25,6 +25,7 @@ from .models import (
 )
 from .names import Names
 from .relations import Relations
+from .move import Move, shown_facts
 from .portrait import MAX_WORDS, Portrait, Situation, Stance, select_stance, slice_text
 from .providers import Messages
 from .shape import Shape, shape_instruction
@@ -79,17 +80,29 @@ class NpcView:
     # when a line or gesture made from it is delivered
     leak: str = ""
     leak_scene: str = ""
+    facts: tuple[str, ...] = ()  # the lines of the "What you know" section
+    about: str = ""  # who this is, for the judgment of the move
 
     def messages(self, heard_lines: Sequence[str] = (), notes: Sequence[str] = (),
-                 instruction: str | None = None) -> Messages:
+                 instruction: str | None = None, move: Move | None = None) -> Messages:
         """`notes`: extra lines for a retry (what the last try got wrong). `instruction`: replaces
-        the closing instruction (a response shape, `ContextBuilder.npc_instruction`)."""
+        the closing instruction (a response shape, `ContextBuilder.npc_instruction`). `move`: what
+        the character does now, decided before (harness/move.py): the prompt then shows the records
+        that matter and ends with the move, the form and the notes, in this order."""
         seen = [*self.seen, *heard_lines]
         parts = [*self.sections]
+        if move is not None and self.facts:
+            whole = _knows(self.facts)
+            parts = [_knows(shown_facts(self.facts, move.fact)) if p == whole else p for p in parts]
         if seen:
             parts.append("Recent conversation:\n" + "\n".join(seen))
-        parts.extend(notes)
+        if move is None:
+            parts.extend(notes)
+        else:
+            parts.append(move.card(seen[-1] if seen else ""))
         parts.append(self.instruction if instruction is None else instruction)
+        if move is not None and notes:
+            parts.append("Your last try was not good. " + " ".join(notes))
         return self.finish([
             {"role": "system", "content": self.system},
             {"role": "user", "content": "\n\n".join(parts)},
@@ -104,6 +117,10 @@ class NpcView:
         known = [*self.known, *heard_lines]
         return (f"Character: {self.name}\nWhat the character knows:\n"
                 + ("\n".join(known) or "- (nothing)") + "\nLine: ")
+
+
+def _knows(lines: Sequence[str]) -> str:
+    return "What you know:\n" + "\n".join(lines)
 
 
 class ContextBuilder:
@@ -342,7 +359,7 @@ class ContextBuilder:
             parts.append(f"Your standing toward {self.ref(character, PLAYER)}: {rel.rung}, "
                          f"warmth {rel.warmth:g}, trust {rel.trust:g}.")
         if mem.knows:
-            parts.append("What you know:\n" + "\n".join(self.knowledge_lines(mem)))
+            parts.append(_knows(self.knowledge_lines(mem)))
         if mem.state:
             parts.append("Your own condition:\n" + "\n".join(
                 f"- {e.category}: {e.item}" for e in mem.state))
@@ -383,6 +400,7 @@ class ContextBuilder:
             seen=[self._seen(e, character) for e in seen], instruction=instruction, known=known,
             name=prof.name, character=character, examples=own_lines, leak=leak or "",
             leak_scene=self.scene_key(character, scene) if leak else "",
+            facts=tuple(self.knowledge_lines(mem)), about=prof.description,
             finish=lambda m, c=character, k=known_names: self.finish(m, c, k))
 
     # -- portraits ---------------------------------------------------------------------------

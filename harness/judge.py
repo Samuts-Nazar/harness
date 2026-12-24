@@ -32,6 +32,8 @@ from .retry import send_with_retry
 
 YES_NO, CHOICE, SCORE = "yes_no", "choice", "score"
 ESCALATE_BELOW = 0.8
+# nothing in the text decides these, so no reason is asked for
+TASTE_TAGS = frozenset({"director_shape", "director_also", "outcome_reason"})
 DIRECT_TAGS = frozenset({"relationship_magnitude"})  # Jev was weak here: LLM directly
 DECISION_URL = "https://openrouter.ai/api/v1/systemone"
 JEV_URL = DECISION_URL  # old name
@@ -49,6 +51,9 @@ class Question:
     lo: float = 0.0  # score: value of the first legend entry
     legend: tuple[str, ...] = ()  # score: labels, evenly spaced from lo
     tag: str = ""  # what the question is for ("salience", "unknown_claim", ...)
+    # for a small model held to a schema (LLMJudge._ask_held); other judges ignore both
+    lead: str = ""  # what to write down before the answer, instead of "what decides it"
+    quote: bool = False  # choice: answer with the option's description, not with its key
 
 
 @dataclass(frozen=True)
@@ -64,9 +69,10 @@ def yes_no_q(text: str, tag: str = "") -> Question:
     return Question(YES_NO, text, tag=tag)
 
 
-def choice_q(text: str, options: Mapping[str, str] | Sequence[str], tag: str = "") -> Question:
+def choice_q(text: str, options: Mapping[str, str] | Sequence[str], tag: str = "", *,
+             lead: str = "", quote: bool = False) -> Question:
     opts = dict(options) if isinstance(options, Mapping) else {o: o for o in options}
-    return Question(CHOICE, text, options=opts, tag=tag)
+    return Question(CHOICE, text, options=opts, tag=tag, lead=lead, quote=quote)
 
 
 def score_q(text: str, lo: float = 0.0, hi: float = 1.0, legend: Sequence[str] = (),
@@ -196,7 +202,56 @@ class LLMJudge(Judge):
                  compact: bool = False) -> None:
         """`compact`: ask for one-line JSON (the local stack: output tokens are its cost)."""
         self.provider, self.model, self.fallback_model = provider, model, fallback_model
+        self.compact = compact
         self.system = self.SYSTEM + (self.COMPACT if compact else "")
+
+    def _held(self) -> bool:
+        """The form for a small local model whose provider takes a schema: for each question the
+        thing that decides it, then the answer, and no probabilities (a small model invents them,
+        and they were most of its output). On the 60 labelled judgments of `experiments/bakeoff`
+        Gemma 4 E4B got 45 right in the old form, 45 with the bare answer, 51 with this one."""
+        return self.compact and bool(getattr(self.provider, "schemas", False))
+
+    def _ask_held(self, state: Sequence[str], questions: Mapping[str, Question]
+                  ) -> dict[str, Judgment]:
+        props: dict[str, Any] = {}
+        qs = []
+        for n, q in questions.items():
+            if q.lead or q.tag not in TASTE_TAGS:
+                props[f"{n} because"] = {"type": "string", "maxLength": 120}
+            because = f'\n  first "{n} because": {q.lead}' if q.lead else ""
+            if q.kind == YES_NO:
+                props[n] = {"type": "string", "enum": ["yes", "no"]}
+                qs.append(f"[{n}] {q.text}\n  answer: yes or no")
+            elif q.kind == CHOICE:
+                props[n] = {"type": "string",
+                            "enum": list(dict.fromkeys(q.options.values()) if q.quote else q.options)}
+                qs.append(f"[{n}] {q.text}{because}\n  then \"{n}\", one of:\n" + "\n".join(
+                    f"  - {v}" if q.quote else f"  {k}: {v}" for k, v in q.options.items()))
+            else:
+                marks = [f"{q.lo + i:g}" for i in range(len(q.legend))]
+                props[n] = {"type": "string", "enum": marks}
+                qs.append(f"[{n}] {q.text}\n" + "\n".join(
+                    f"  {m}: {lab}" for m, lab in zip(marks, q.legend)))
+        schema = {"type": "object", "properties": props, "required": list(props),
+                  "additionalProperties": False}
+        raw = self.provider.complete(self.model, [  # type: ignore[call-arg]
+            {"role": "system", "content": self.system},
+            {"role": "user", "content": "\n".join(state) + "\n\nQuestions:\n" + "\n".join(qs)
+             + '\n\nReply with one JSON object. For each question first "<question name> because", when '
+               'there is such a key: what the question tells you to write there, else the one thing in '
+               'the text above that decides it, at most 12 words; then "<question name>": the answer '
+               'that follows from it.'}],
+            schema=schema)
+        m = re.search(r"\{.*\}", raw, re.DOTALL)
+        data = json.loads(m.group(0)) if m else {}
+        out = {}
+        for n, q in questions.items():
+            a = data[n]
+            if q.quote:  # the text back to its key
+                a = next(k for k, v in q.options.items() if v == a)
+            out[n] = self._parse(q, a if isinstance(a, dict) else {"answer": a})
+        return out
 
     def _complete(self, messages: list[dict[str, str]]) -> str:
         try:
@@ -222,6 +277,11 @@ class LLMJudge(Judge):
         return f'{q.text}\n  scale: {legend}\n  answer: {{"answer": <number from the scale>}}'
 
     def ask(self, state: Sequence[str], questions: Mapping[str, Question]) -> dict[str, Judgment]:
+        if self._held():
+            try:
+                return self._ask_held(state, questions)
+            except (ProviderError, TypeError, KeyError, ValueError, AttributeError, StopIteration):
+                pass  # the long form below asks again and reads looser answers
         qs = "\n".join(f"[{n}] {self._spec(q)}" for n, q in questions.items())
         prompt = (
             "State:\n" + "\n".join(f"- {s}" for s in state) + "\n\nQuestions:\n" + qs +

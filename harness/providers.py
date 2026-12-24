@@ -6,7 +6,7 @@ import os
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Callable, Iterator, Protocol
+from typing import Any, Callable, Collection, Iterator, Protocol
 
 import httpx
 
@@ -212,6 +212,7 @@ class LocalProvider:
         self.spend = spend or Spend()
         self.retries, self.backoff, self._sleep = retries, backoff, sleep
         self._slots = threading.BoundedSemaphore(max(1, slots))
+        self.schemas = True  # `complete(..., schema=)` works; False once the server refused one
 
     def _body(self, model: str, messages: Messages, stream: bool = False) -> dict:  # type: ignore[type-arg]
         body: dict = {"model": model, "messages": messages}  # type: ignore[type-arg]
@@ -235,8 +236,10 @@ class LocalProvider:
             return ProviderError(f"{model} ({self.url}): the connection broke mid-answer ({e})")
         return ProviderError(f"{model} ({self.url}): {e}")
 
-    def _send(self, req_fn: Callable[[], httpx.Response]) -> httpx.Response:
-        """Retry a refused connection or a 5xx status with backoff; anything else is final."""
+    def _send(self, req_fn: Callable[[], httpx.Response], final: Collection[int] = ()
+              ) -> httpx.Response:
+        """Retry a refused connection or a 5xx status with backoff; anything else is final, and
+        so are the statuses in `final`."""
         for attempt in range(self.retries + 1):
             try:
                 r = req_fn()
@@ -245,18 +248,32 @@ class LocalProvider:
                     raise
                 self._sleep(backoff_delay(attempt, self.backoff))
                 continue
-            if r.status_code in RETRY_STATUS and attempt < self.retries:
+            if (r.status_code in RETRY_STATUS and r.status_code not in final
+                    and attempt < self.retries):
                 r.close()
                 self._sleep(backoff_delay(attempt, self.backoff))
                 continue
             return r
         raise AssertionError("unreachable")
 
-    def complete(self, model: str, messages: Messages) -> str:
+    def complete(self, model: str, messages: Messages, schema: dict[str, Any] | None = None) -> str:
+        """`schema`: a JSON schema the answer must follow. llama.cpp holds the model to it while
+        it writes; PolyStrata checks the finished answer and replies 502 when it does not fit. A
+        server that cannot take a schema gets the same request without it."""
         body = self._body(model, messages)
         with self._slots:
             try:
-                r = self._send(lambda: self._client.post(self.url, json=body))
+                r = None
+                if schema is not None and self.schemas:
+                    held = {**body, "response_format": {"type": "json_schema", "json_schema": {
+                        "name": "answer", "strict": True, "schema": schema}}}
+                    r = self._send(lambda: self._client.post(self.url, json=held), final=(502,))
+                    if r.status_code in (400, 404, 422, 501):
+                        self.schemas, r = False, None
+                    elif r.status_code == 502:
+                        r = None
+                if r is None:
+                    r = self._send(lambda: self._client.post(self.url, json=body))
                 r.raise_for_status()
                 j = r.json()
             except (httpx.HTTPError, ValueError) as e:

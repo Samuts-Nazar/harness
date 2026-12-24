@@ -2,6 +2,7 @@
 
     python -m harness.evalkit.moments                        offline check of the set itself (free)
     python -m harness.evalkit.moments --live --out a.json    real models (costs money, has a cap)
+    python -m harness.evalkit.moments --local --out a.json   a model of a local server (free)
     python -m harness.evalkit.moments --compare a.json b.json
 
 It answers one question: did a change make known defects rarer or more frequent? Every moment is
@@ -178,7 +179,7 @@ DEFECTS = {
 
 
 # -- the scene -------------------------------------------------------------------------------
-def build(stack: Any, m: Moment, *, unbounded: bool = True) -> Engine:
+def build(stack: Any, m: Moment, *, unbounded: bool = True, guided: bool | None = None) -> Engine:
     """The moment as a fresh in-memory campaign with the app's settings."""
     people = [c for c in CAST if c == PLAYER or c in m.present
               or any(c in k for _, k in m.facts) or any(c in (s, *w) for s, _, w in m.apart)]
@@ -186,7 +187,8 @@ def build(stack: Any, m: Moment, *, unbounded: bool = True) -> Engine:
                  models=stack.models, judge=stack.judge, glossary=Glossary.for_world("witcher"),
                  style=Style.load("witcher"), world_profile=load_profile("witcher"),
                  dialogue="living", outcomes=True, player_unlimited=unbounded, seed=m.id,
-                 fast_timeout=stack.fast_timeout)
+                 fast_timeout=stack.fast_timeout,
+                 guided=stack.local if guided is None else guided)
     npcs = [c for c in people if c != PLAYER]
     for i, a in enumerate(npcs):
         for b in npcs[i + 1:]:
@@ -382,6 +384,10 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m harness.evalkit.moments", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--live", action="store_true", help="real models over OpenRouter (costs money)")
+    ap.add_argument("--local", action="store_true", help="a model of a local server (free)")
+    ap.add_argument("--local-url", default=None, help="its chat address (default: docs/local-llm.md)")
+    ap.add_argument("--local-model", default=None, help="its model name")
+    ap.add_argument("--workers", type=int, default=4, help="moments played side by side")
     ap.add_argument("--budget", type=float, default=0.20, help="USD cap of a live run (default 0.20)")
     ap.add_argument("--repeat", type=int, default=1, help="how many times to play each moment")
     ap.add_argument("--only", default="", help="moments whose id starts with one of these, comma-separated")
@@ -397,14 +403,16 @@ def main(argv: list[str] | None = None) -> int:
     moments = [m for m in MOMENTS if not wanted or m.id.startswith(wanted)]
     if not moments:
         ap.error("no such moment; known: " + ", ".join(m.id for m in MOMENTS))
-    from app.stacks import fake_stack, live_stack
+    from app.stacks import LOCAL_MODEL, LOCAL_URL, fake_stack, live_stack, local_stack
     if a.out:  # before any money is spent
         if Path(a.out).exists() and Path(a.out).stat().st_size:
             ap.error(f"{a.out} already holds a run; give another name")
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         Path(a.out).touch()
-    stack = live_stack(a.budget) if a.live else fake_stack()
-    result = run(stack, moments, repeat=max(1, a.repeat), unbounded=not a.bounded,
+    stack = (live_stack(a.budget) if a.live else
+             local_stack(a.local_url or LOCAL_URL, a.local_model or LOCAL_MODEL, timeout=600.0)
+             if a.local else fake_stack())
+    result = run(stack, moments, repeat=max(1, a.repeat), workers=a.workers, unbounded=not a.bounded,
                  tell=lambda s: print(s, file=sys.stderr))
     if a.out:
         Path(a.out).write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")

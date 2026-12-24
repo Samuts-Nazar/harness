@@ -539,6 +539,35 @@ NPC_FORM = (
     "a hand to the purse). Not thoughts, not explanations. Speech can be short, and "
     "sometimes it should be. Answer the last thing said, not the whole situation.")
 
+# The same for a guided engine (harness/move.py): what to do is decided before the call and stands at
+# the end of the prompt, so the rules here are few. A small model drops most of a long list, and
+# rules for mages and for the narrator only hide the ones for this person.
+NPC_LEAN = (
+    "You write one turn of one living person in a role-playing game, in Ukrainian, as people talk in "
+    "Sapkowski's Witcher books: short, plain, a little rough. {name} answers the last thing said, "
+    "looks after their own interest, and does not explain themselves or sum anything up. Fear, "
+    "greed or anger shows in what they say and avoid; they never name it.\n"
+    "Not here: similes, sayings, clever definitions, polite filler («звісно», «безумовно»), office "
+    "or modern words, exclamation marks without a shout.")
+FORM_WORDS = "Form: a dash, then only the words {name} says aloud. No gesture, no name before the dash."
+FORM_BEAT = ("Form: a dash, the words said aloud, then between two dashes one small thing {name} does, "
+             "in the third person, then the rest of the words. Example of the form only: "
+             "«— Пізно вже. — {name} глянув на двері. — Завтра прийдеш.»")
+LEAN_LIMITS = (
+    "Only {name} speaks and acts here; nothing about what the player character does or feels. No "
+    "quotation marks. Never tell what {name} has no way of knowing.")
+
+# whose line of "voices by class" fits a person: stems of the profile's own words, first two found
+_CLASS_STEMS = (
+    ("elders", r"старост|війт|писар|урядн|бургомістр|солтис|elder|official|clerk|reeve"),
+    ("innkeepers", r"корчмар|шинкар|трактир|купець|купц|торгов|лихвар|мірошни[кц]|innkeep|merchant|trader"),
+    ("soldiers", r"варт|солдат|жовнір|найман|розбійн|десятник|сотник|лицар|guard|soldier|mercenar|thug"),
+    ("witchers", r"відьма[кч]|witcher|мисливець на"),
+    ("mages", r"чарод|чаклун|\bмаг\b|корол|княз|княг|барон|граф|поет|бард|трубадур|mage|sorcer|king|queen|noble|poet"),
+    ("women", r"вдов|widow|дружина корчмар|господин"),
+    ("villagers", r"селян|пастух|чабан|коваль|рибал|тесл|хлоп|баб|дід|villager|peasant|shepherd|smith"),
+)
+
 GESTURE_FORM = (  # the gesture-only shape: the reply is the action itself, stored as an action
     "Form: one short sentence in the third person about {name}, something anyone present could "
     "see or hear. No dash, no speech, no thoughts.")
@@ -586,6 +615,7 @@ class Style:
                  books: Path | None = None, npc_examples: int = 2, narrator_examples: int = 1
                  ) -> None:
         self.sheet = sheet or {}
+        self.lean = False  # set by a guided engine
         self.exemplars, self.books = exemplars, books
         self.npc_examples, self.narrator_examples = npc_examples, narrator_examples
 
@@ -598,11 +628,24 @@ class Style:
     def _sec(self, *names: str) -> str:
         return "\n\n".join(f"{n.capitalize()}:\n{self.sheet[n]}" for n in names if self.sheet.get(n))
 
+    def class_voice(self, about: str) -> str:
+        """The lines of "voices by class" that fit a person described so; "" when none does."""
+        lines = [x[2:] for x in self.sheet.get("voices by class", "").splitlines() if x.startswith("- ")]
+        low, got = about.lower(), []
+        for key, stems in _CLASS_STEMS:
+            if re.search(stems, low):
+                got += [x for x in lines if x.lower().startswith(key)]
+        return "\n".join(got[:2])
+
     # -- NPC ---------------------------------------------------------------------------------
     def npc_system(self, prof: CharacterProfile) -> str:
         parts = [f"You are {prof.name}. {prof.description}".strip()]
         if prof.manner and prof.manner != "-":
             parts.append(f"How {prof.name} talks: {prof.manner}")
+        if self.lean:
+            voice = self.class_voice(prof.description)
+            return "\n\n".join([*parts, *([f"People like {prof.name}: {voice}"] if voice else []),
+                                NPC_LEAN.format(name=prof.name)])
         parts.append(NPC_CORE)
         parts.append(self._sec("dialogue", "voices by class", "irony and subtext", "plain words",
                                       "what it avoids"))
@@ -620,6 +663,13 @@ class Style:
         speaks = shape not in (Shape.GESTURE, Shape.SILENCE)
         beat_line = ("" if beat is None or not speaks else
                      (BEAT_YES if beat else BEAT_NO).format(name=prof.name) + "\n")
+        if self.lean and speaks:
+            return ("\n".join([
+                *([shape_instruction(shape, None, bounds=bounds, name=prof.name)] if shape is not None
+                  else []),
+                (FORM_BEAT if beat else FORM_WORDS).format(name=prof.name),
+                LEAN_LIMITS.format(name=prof.name),
+                *([f"Write in {language}."] if language else [])]))
         return (f"Write {prof.name}'s next turn: what {prof.name} says and does in this moment.\n"
                 + (shape_instruction(shape, None, bounds=bounds, name=prof.name) + "\n"
                    if shape is not None else "")
@@ -639,6 +689,9 @@ class Style:
 
     # -- narrator ----------------------------------------------------------------------------
     def narrator_system(self) -> str:
+        if self.lean:  # the core says what "narration" repeats; "what it avoids" is about speech
+            return "You are the narrator of a role-playing game.\n\n" + NARR_CORE + "\n\n" + self._sec(
+                "plain words")
         return "You are the narrator of a role-playing game.\n\n" + NARR_CORE + "\n\n" + self._sec(
             "narration", "plain words", "what it avoids")
 

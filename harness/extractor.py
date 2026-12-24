@@ -46,6 +46,30 @@ MAX_CHANGES = 20
 DEFAULT_NOTABILITY = 0.3
 
 
+def diff_schema(sources: Collection[str], characters: Collection[str], *, item_ids: bool = False
+                ) -> dict[str, Any]:
+    """The diff as a JSON schema, for a provider that holds a model to one: a source or a person
+    that does not exist cannot be written at all. `validate_diff` still checks everything."""
+    text, flag = {"type": "string"}, {"type": "boolean"}
+    src = {"type": "string", "enum": sorted(sources)}
+    ops = ["add", "remove", "reveal", "hide", *(["move", "realize", "open"] if item_ids else [])]
+
+    def obj(props: dict[str, Any], optional: Collection[str] = ()) -> dict[str, Any]:
+        return {"type": "object", "properties": props, "additionalProperties": False,
+                "required": [k for k in props if k not in optional]}
+
+    return obj({
+        "new_facts": {"type": "array", "maxItems": 6, "items": obj(
+            {"content": text, "source": src, "notability": {"type": "number"}, "location": text},
+            ("location",))},
+        "state_changes": {"type": "array", "maxItems": 8, "items": obj({
+            "character": {"type": "string", "enum": sorted(characters)},
+            "category": {"type": "string", "enum": ["injury", "clothing", "inventory", "equipment",
+                                                    "internal", "appearance"]},
+            "op": {"type": "string", "enum": ops}, "item": text, "observable": flag, "source": src,
+            **({"id": text, "location": text} if item_ids else {})}, ("id", "location"))}})
+
+
 def parse_diff(raw: str) -> Any:
     text = raw.strip()
     m = re.match(r"^```(?:json)?\s*(.*?)\s*```$", text, re.DOTALL)
