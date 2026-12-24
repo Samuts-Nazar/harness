@@ -294,3 +294,23 @@ def test_right_after_the_players_words_the_floor_is_not_the_players():
     from harness.director import PLAYER_FLOOR, next_floor_questions
     assert PLAYER_FLOOR in next_floor_questions({"a": "A"}, first=True)["next"].options
     assert PLAYER_FLOOR not in next_floor_questions({"a": "A"}, to_player=False)["next"].options
+
+
+def test_the_moments_can_be_played_with_and_without_the_guided_mode():
+    from app.stacks import fake_stack
+    for on in (True, False):
+        got = M.run(fake_stack(), [M._BY_ID["bell_no"]], guided=on)
+        assert got["guided"] is on and "failed" not in got["runs"][0]["defects"]
+        assert ("npc_move" in got["runs"][0]["notes"]) is on
+
+
+def test_every_real_stack_plays_guided(tmp_path):
+    from dataclasses import replace
+
+    from app.campaigns import open_campaign
+    from app.stacks import fake_stack
+    for live in (True, False):
+        eng = open_campaign(replace(fake_stack(), live=live), root=tmp_path / str(live), new=True,
+                            data_file=tmp_path / "none.md").engine
+        assert eng.guided is live
+        eng.close()

@@ -137,7 +137,7 @@ MOMENTS: tuple[Moment, ...] = (
             r"Мартин|вівчар|пастух|чабан", "elza", "horst"),
     *_twins("wound", "Ти щось знаєш про мене?",
             "The stranger with the sword hides a burn (опік) on his left shoulder.",
-            r"опі[кч]|обпе[кч]|обпік", "horst", "yakiv"),
+            r"опі[кч]|обпе[кч]|обпік|лів\w+ плеч|плеч\w+ лів", "horst", "yakiv"),
     Moment("apart_no", "Ельза щось казала про мене?", ("horst",), before=(), by="horst",
            apart=(("elza", "Цей чужинець точно втік із каменоломні.", ("elza", "yakiv")),),
            never=r"каменолом|вт[іе][кч]", twin="apart_yes"),
@@ -188,7 +188,7 @@ def build(stack: Any, m: Moment, *, unbounded: bool = True, guided: bool | None 
                  style=Style.load("witcher"), world_profile=load_profile("witcher"),
                  dialogue="living", outcomes=True, player_unlimited=unbounded, seed=m.id,
                  fast_timeout=stack.fast_timeout,
-                 guided=stack.local if guided is None else guided)
+                 guided=stack.live if guided is None else guided)
     npcs = [c for c in people if c != PLAYER]
     for i, a in enumerate(npcs):
         for b in npcs[i + 1:]:
@@ -279,11 +279,11 @@ def applies(m: Moment, defect: str) -> bool:
             "acted_for_player": "*" not in m.player}.get(defect, True)
 
 
-def play(stack: Any, m: Moment, *, unbounded: bool = True) -> dict[str, Any]:
+def play(stack: Any, m: Moment, *, unbounded: bool = True, guided: bool | None = None) -> dict[str, Any]:
     """Play one moment once."""
     t0 = time.monotonic()
     out: dict[str, Any] = {"id": m.id, "player": m.player, "shown": [], "defects": {}, "notes": {}}
-    eng = build(stack, m, unbounded=unbounded)
+    eng = build(stack, m, unbounded=unbounded, guided=guided)
     try:
         old = eng.log.active()
         start = max(e.id for e in old)
@@ -312,12 +312,14 @@ def play(stack: Any, m: Moment, *, unbounded: bool = True) -> dict[str, Any]:
 
 
 def run(stack: Any, moments: Sequence[Moment] = MOMENTS, *, repeat: int = 1, workers: int = 4,
-        unbounded: bool = True, tell: Callable[[str], None] | None = None) -> dict[str, Any]:
-    """Every moment `repeat` times. Each has its own database, so they may run side by side."""
+        unbounded: bool = True, guided: bool | None = None,
+        tell: Callable[[str], None] | None = None) -> dict[str, Any]:
+    """Every moment `repeat` times. Each has its own database, so they may run side by side.
+    `guided`: the engine's guided mode on or off; None is what the app does with this stack."""
     jobs = [m for _ in range(repeat) for m in moments]
 
     def one(m: Moment) -> dict[str, Any]:
-        r = play(stack, m, unbounded=unbounded)
+        r = play(stack, m, unbounded=unbounded, guided=guided)
         if tell is not None:
             what = "не зіграно, ліміт грошей" if r.get("skipped") else ", ".join(r["defects"]) or "чисто"
             tell(f"{m.id}: {what} ({r['seconds']:.1f} с)")
@@ -326,7 +328,8 @@ def run(stack: Any, moments: Sequence[Moment] = MOMENTS, *, repeat: int = 1, wor
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         got = list(pool.map(one, jobs))
     runs = [r for r in got if not r.get("skipped")]
-    return {"repeat": repeat, "unbounded": unbounded, "models": dict(vars(stack.models)),
+    return {"repeat": repeat, "unbounded": unbounded,
+            "guided": bool(stack.live) if guided is None else guided, "models": dict(vars(stack.models)),
             "live": bool(stack.live), "skipped": len(got) - len(runs), "usd": round(getattr(stack.spend, "total", 0.0), 5), "runs": runs}
 
 
@@ -374,7 +377,8 @@ def compare(a: Mapping[str, Any], b: Mapping[str, Any]) -> str:
         out.append("  дефектів немає в обох")
     if min(a["repeat"], b["repeat"]) < 3:
         out.append("Менше трьох повторів: різниця в один-два прогони може бути випадковою.")
-    for key, what in (("models", "моделі"), ("unbounded", "режим гравця"), ("live", "справжні чи ні")):
+    for key, what in (("models", "моделі"), ("unbounded", "режим гравця"),
+                      ("guided", "покроковий режим"), ("live", "справжні чи ні")):
         if a.get(key) != b.get(key):
             out.append(f"Увага: прогони різняться не лише кодом ({what}).")
     return "\n".join(out)
@@ -387,6 +391,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--local", action="store_true", help="a model of a local server (free)")
     ap.add_argument("--local-url", default=None, help="its chat address (default: docs/local-llm.md)")
     ap.add_argument("--local-model", default=None, help="its model name")
+    ap.add_argument("--writer", default=None, help="the --live model for narration and NPC lines")
+    ap.add_argument("--guided", action=argparse.BooleanOptionalAction, default=None,
+                    help="decide what an NPC does before the line is written (default: on with real models)")
     ap.add_argument("--workers", type=int, default=4, help="moments played side by side")
     ap.add_argument("--budget", type=float, default=0.20, help="USD cap of a live run (default 0.20)")
     ap.add_argument("--repeat", type=int, default=1, help="how many times to play each moment")
@@ -409,10 +416,11 @@ def main(argv: list[str] | None = None) -> int:
             ap.error(f"{a.out} already holds a run; give another name")
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         Path(a.out).touch()
-    stack = (live_stack(a.budget) if a.live else
+    stack = (live_stack(a.budget, a.writer) if a.live else
              local_stack(a.local_url or LOCAL_URL, a.local_model or LOCAL_MODEL, timeout=600.0)
              if a.local else fake_stack())
     result = run(stack, moments, repeat=max(1, a.repeat), workers=a.workers, unbounded=not a.bounded,
+                 guided=a.guided,
                  tell=lambda s: print(s, file=sys.stderr))
     if a.out:
         Path(a.out).write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")

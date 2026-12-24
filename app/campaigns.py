@@ -505,7 +505,7 @@ def open_campaign(stack: Stack, *, root: Path | str = CAMPAIGNS, new: bool = Fal
         eng = Engine.open_campaign(name, rec, root=root, models=stack.models, judge=stack.judge,
                                    glossary=glossary, style=Style.load("witcher"),
                                    dialogue=DIALOGUE, world_profile=load_profile("witcher"),
-                                   fast_timeout=stack.fast_timeout, guided=stack.local)
+                                   fast_timeout=stack.fast_timeout, guided=stack.live)
     else:
         name = name if (new and name) else time.strftime("inn-%Y%m%d-%H%M%S")
         while Engine.campaign_exists(name, root):
@@ -517,7 +517,7 @@ def open_campaign(stack: Stack, *, root: Path | str = CAMPAIGNS, new: bool = Fal
             Scene(TITLE, ("horst", "elza"), START_TIME), root=root,
             models=stack.models, judge=stack.judge, glossary=glossary,
             style=Style.load("witcher"), dialogue=DIALOGUE, world_profile=load_profile("witcher"),
-            fast_timeout=stack.fast_timeout, guided=stack.local)
+            fast_timeout=stack.fast_timeout, guided=stack.live)
         eng.acquaint("horst", "elza")  # neighbours: they know each other by name
         for text, knowers in SEEDS:
             eng.facts.add_canon(text, knowers=[(k, "told") for k in knowers])

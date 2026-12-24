@@ -81,7 +81,7 @@ def engine_kw(stack: Stack, dialogue: str | None = None) -> dict:
     return dict(models=stack.models, judge=stack.judge, glossary=Glossary.for_world("witcher"),
                 style=Style.load("witcher"), dialogue=dialogue or campaigns.DIALOGUE,
                 world_profile=load_profile("witcher"), world="witcher",
-                fast_timeout=stack.fast_timeout, guided=stack.local)
+                fast_timeout=stack.fast_timeout, guided=stack.live)
 
 
 def create_situation_a(rec: Recorder, root: Path, name: str, canon: Canon | None, kw: dict, *,
