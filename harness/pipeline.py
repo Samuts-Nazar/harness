@@ -1303,7 +1303,8 @@ class Engine:
     def _nothing_moved_by_words(self, tree: Any, outcomes: Sequence[Outcome]) -> Any:
         """Guided: the player only spoke and no NPC agreed to anything, so nothing came to the player
         or left anybody's hands, whatever the extractor made of the talk about it."""
-        if (not self._only_words or "agree" in self._moves or outcomes or not isinstance(tree, dict)
+        taken = any(o.verdict != "fails" for o in outcomes)  # somebody's act on the player worked
+        if (not self._only_words or "agree" in self._moves or taken or not isinstance(tree, dict)
                 or not isinstance(tree.get("state_changes"), list)):
             return tree
         keep = []
@@ -1712,7 +1713,8 @@ class Engine:
             npcs = {self._holder: npcs[self._holder]}
         try:
             return decide_next(self.judge, state, npcs, self.shape_prior,  # type: ignore[return-value]
-                               with_dist=True, first=first, asked=first and self._asked)
+                               with_dist=True, first=first, asked=first and self._asked,
+                               to_player=not (first and self._only_words))
         except JudgeError as e:
             kept = self._fallback_speakers(narration)[:1] if first else []
             self._note("director_unavailable", error=str(e), fallback=kept)
@@ -1774,7 +1776,7 @@ class Engine:
         try:
             need, nxt, shape, dist = decide_first_step(
                 self.judge, self._exchange_state(state, []), npcs, self.shape_prior,
-                with_dist=True, asked=self._asked)
+                with_dist=True, asked=self._asked, to_player=not self._only_words)
         except JudgeError as e:
             self._note("director_unavailable", error=str(e), fallback="narrate")
             return None

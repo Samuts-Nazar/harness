@@ -288,3 +288,9 @@ def test_a_thing_does_not_change_hands_by_words_unless_somebody_agreed(does, mov
                          judge=by_text(ask_for="give", What_does=does), guided=True, output_language=None)
     eng.turn("Give me the key.", speakers=["innkeeper"])
     assert (("inventory", "a key") in eng.live.snapshot().get("player", {})) is moved
+
+
+def test_right_after_the_players_words_the_floor_is_not_the_players():
+    from harness.director import PLAYER_FLOOR, next_floor_questions
+    assert PLAYER_FLOOR in next_floor_questions({"a": "A"}, first=True)["next"].options
+    assert PLAYER_FLOOR not in next_floor_questions({"a": "A"}, to_player=False)["next"].options

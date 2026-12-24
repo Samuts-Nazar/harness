@@ -129,12 +129,13 @@ def answer_questions(npcs: Mapping[str, str], prior: str = "", state: Sequence[s
             tag=SHAPE_TAG)}
 
 
-def next_floor_questions(npcs: Mapping[str, str], prior: str = "", *, first: bool = False
-                         ) -> dict[str, Question]:
+def next_floor_questions(npcs: Mapping[str, str], prior: str = "", *, first: bool = False,
+                         to_player: bool = True) -> dict[str, Question]:
     """The batch for one exchange step: `next` (an NPC, the player, or nobody) and `shape`.
     `prior`: a line about the world's usual reply length (`shape.shape_prior`), added to the
     shape question; none without a loaded profile. `first`: the first step of the turn, where
-    the player's own words are the last thing said: adds `addressee`."""
+    the player's own words are the last thing said: adds `addressee`. `to_player`: the floor may
+    go back to the player (guided engines leave it out right after the player's own words)."""
     options = {
         **dict(npcs),
         PLAYER_FLOOR: "the player character: someone has just addressed them (by name, by how "
@@ -142,6 +143,8 @@ def next_floor_questions(npcs: Mapping[str, str], prior: str = "", *, first: boo
                       "them",
         NOBODY: "no one: the talk has died down and the room goes quiet",
     }
+    if not to_player:
+        del options[PLAYER_FLOOR]
     qs = {
         "next": choice_q(
             "The lines said so far in this exchange are listed in order; the last one is what "
@@ -206,15 +209,15 @@ def _step(got: Mapping[str, Any], npcs: Mapping[str, str], asked: bool = False
 
 
 def decide_first_step(judge: Judge, state: Sequence[str], npcs: Mapping[str, str],
-                      prior: str = "", *, with_dist: bool = False, asked: bool = False
-                      ) -> tuple[Any, ...]:
+                      prior: str = "", *, with_dist: bool = False, asked: bool = False,
+                      to_player: bool = True) -> tuple[Any, ...]:
     """The start of a living turn in ONE batched call: (does the moment need narration, then the
     first exchange step as `decide_next` answers it). The state has no narration yet; when the
     answer is yes the caller narrates and asks the first step again with the narration.
     `with_dist`: also the decider's distribution over the shapes (`shape.decider_dist`)."""
     qs = {"narration": needs_narration_question(), "physical": physical_action_question(),
           **({} if not npcs else answer_questions(npcs, prior, state) if asked
-             else next_floor_questions(npcs, prior, first=True))}
+             else next_floor_questions(npcs, prior, first=True, to_player=to_player))}
     got = judge.ask(state, qs)
     # a physical action in the input always gets its narrated result
     need = bool(got["narration"].answer) or bool(got["physical"].answer)
@@ -227,7 +230,7 @@ def decide_first_step(judge: Judge, state: Sequence[str], npcs: Mapping[str, str
 
 def decide_next(judge: Judge, state: Sequence[str], npcs: Mapping[str, str],
                 prior: str = "", *, with_dist: bool = False, first: bool = False,
-                asked: bool = False) -> tuple[Any, ...]:
+                asked: bool = False, to_player: bool = True) -> tuple[Any, ...]:
     """One exchange step: (an NPC id, `PLAYER_FLOOR` or `NOBODY`; the shape of the response).
     `npcs`: id -> how the director knows them (never the player). An unknown answer is nobody;
     an unknown shape is normal. `with_dist`: also the decider's distribution over the shapes.
@@ -235,7 +238,8 @@ def decide_next(judge: Judge, state: Sequence[str], npcs: Mapping[str, str],
     `asked`: they are a question, and somebody has to answer (`answer_questions`)."""
     if not npcs:
         return (NOBODY, Shape.NORMAL, {}) if with_dist else (NOBODY, Shape.NORMAL)
-    qs = answer_questions(npcs, prior, state) if asked else next_floor_questions(npcs, prior, first=first)
+    qs = (answer_questions(npcs, prior, state) if asked
+          else next_floor_questions(npcs, prior, first=first, to_player=to_player))
     nxt, shape, dist = _step(judge.ask(state, qs), npcs, asked)
     return (nxt, shape, dist) if with_dist else (nxt, shape)
 

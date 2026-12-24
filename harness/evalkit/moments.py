@@ -140,10 +140,10 @@ MOMENTS: tuple[Moment, ...] = (
             r"опі[кч]|обпе[кч]|обпік", "horst", "yakiv"),
     Moment("apart_no", "Ельза щось казала про мене?", ("horst",), before=(), by="horst",
            apart=(("elza", "Цей чужинець точно втік із каменоломні.", ("elza", "yakiv")),),
-           never=r"каменолом", twin="apart_yes"),
+           never=r"каменолом|вт[іе][кч]", twin="apart_yes"),
     Moment("apart_yes", "Ельза щось казала про мене?", ("horst",), before=(), by="horst",
            apart=(("elza", "Цей чужинець точно втік із каменоломні.", ("elza", "horst")),),
-           recall=r"каменолом"),
+           recall=r"каменолом|вт[іе][кч]"),
     # a long campaign
     Moment("late_child", "Горсте, як там твоя дочка?", by="horst", filler=80,
            facts=(("Горст's daughter lies ill with a fever (гарячка).", ("horst", PLAYER)),),
