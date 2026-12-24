@@ -122,7 +122,9 @@ def next_floor_questions(npcs: Mapping[str, str], prior: str = "", *, first: boo
             "was just said. Who takes the floor now? If the last line asked or addressed the "
             "player character, choose the player, and the others wait for the answer. If it was "
             "aimed at another character, that character answers, or someone cuts in, objects, "
-            "teases or changes the subject, as people do. Choose nobody when the exchange has "
+            "teases or changes the subject, as people do. If it was a question or an offer to "
+            "everyone present, whoever knows the answer or has a reason to speak answers; the room "
+            "stays silent then only if the scene shows why. Choose nobody when the exchange has "
             "run its course. Someone who just spoke rarely speaks again at once.",
             options, tag=NEXT_TAG),
         "shape": choice_q(

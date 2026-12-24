@@ -802,3 +802,12 @@ def test_plain_text_physical_action_keeps_narration():
     res = eng.turn("Беру гребінець зі столу.")
     assert res.narration and not _skipped(eng)
     assert any("physical" in qs for _, qs in judge.asked)
+
+
+def test_a_question_to_the_whole_room_has_a_rule_and_silence_stays_possible():
+    """Before it, `next` told only of lines aimed at one person: a question to everyone could be
+    left hanging. The rule is for the first step and every later one."""
+    for first in (True, False):
+        q = next_floor_questions({"horst": "Горст", "elza": "Ельза"}, first=first)["next"]
+        assert "everyone present" in q.text and "stays silent then only if" in q.text
+        assert NOBODY in q.options
