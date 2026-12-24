@@ -840,6 +840,8 @@ class Soak:
             self.check_resources()
 
     def check_resources(self) -> None:
+        if not Path("/proc/self/fd").exists():
+            return  # open files are counted on Linux only
         links = []
         for f in Path("/proc/self/fd").iterdir():
             try:

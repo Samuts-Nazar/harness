@@ -10,19 +10,22 @@ from playwright.sync_api import sync_playwright
 
 exe, out = sys.argv[1], Path(sys.argv[2])
 out.mkdir(parents=True, exist_ok=True)
-env = {**os.environ, "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS": "--remote-debugging-port=9222"}
+env = {**os.environ, "HARNESS_DEBUG_PORT": "9222"}
 
 
 def attach(p):
+    why = None
     for _ in range(80):
         try:
             b = p.chromium.connect_over_cdp("http://127.0.0.1:9222")
             page = next(pg for c in b.contexts for pg in c.pages if ":8765" in pg.url)
             page.set_default_timeout(15000)
             return page
-        except Exception:  # noqa: BLE001 - not up yet
+        except Exception as e:  # noqa: BLE001 - not up yet
+            why = e
             time.sleep(0.5)
-    raise SystemExit("the window did not open")
+    ImageGrab.grab().save(out / "0-failed.png")
+    raise SystemExit(f"the window did not open: {why!r}")
 
 
 def close(proc):

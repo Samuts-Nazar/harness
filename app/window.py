@@ -218,6 +218,8 @@ def main() -> None:
         window.restore()
         window.show()
     shell.show = show
+    if port_for_tools := os.environ.get("HARNESS_DEBUG_PORT"):  # packaging/smoke.py drives the window
+        webview.settings["REMOTE_DEBUGGING_PORT"] = int(port_for_tools)
     try:
         # the storage keeps the palette and the text size between runs
         webview.start(gui="edgechromium" if sys.platform == "win32" else None, private_mode=False,
