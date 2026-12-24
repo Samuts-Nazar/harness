@@ -21,12 +21,13 @@
   form { margin: 4px 0 14px; padding: 16px; border-radius: 12px; background: var(--paper2); }
   label { display: block; margin-bottom: 6px; color: var(--soft); font-size: 15px; }
   input, select { width: 100%; min-height: var(--tap); padding: 0 12px; border: 1px solid var(--line2); border-radius: 10px; background: var(--paper); color: var(--ink); font: 400 16px/1.4 var(--sans); }
-  .hint { margin: 8px 0 14px; color: var(--muted); font-size: 14px; }
+  .hint { display: block; margin: 8px 0 14px; color: var(--muted); font-size: 14px; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; }
   .limit { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 0 0; }
   .part { margin: 24px 0 0; color: var(--muted); font-size: 15px; }
   .limit label { margin: 0; } .limit select { width: auto; }
   .link { min-height: var(--tap); color: var(--soft); font-size: 15px; text-decoration: underline; text-underline-offset: 3px; }
+  .hint a { color: var(--soft); }
   #msg { min-height: 24px; margin-top: 14px; color: var(--soft); white-space: pre-line; }
   #msg.bad { color: var(--danger); }
 </style>
@@ -53,6 +54,21 @@
     <p class="hint">Ключ зберігається лише на цьому комп'ютері, у файлі .env, і надсилається тільки до OpenRouter.</p>
     <div class="row"><button class="btn primary" type="submit">Зберегти й грати</button><button id="keyNo" class="btn ghost" type="button">Скасувати</button></div>
   </form>
+  <button id="plan" class="mode" type="button" data-oai-siwc-button><b id="planName">Продовжити з ChatGPT</b><small id="planNote">Історію пише ваша підписка Plus або Pro. Вхід відкриється в браузері.</small></button>
+  <form id="planForm" hidden>
+    <div id="planWait">
+      <p class="hint">Увійдіть у браузері та дозвольте грі користуватися підпискою. Потім поверніться сюди.</p>
+      <button id="planNo" class="btn ghost" type="button">Скасувати</button>
+    </div>
+    <div id="planIn">
+      <label for="planModel">Модель із вашої підписки</label>
+      <select id="planModel"></select>
+      <p class="hint"><span id="planWho"></span> Гра витрачає спільний ліміт ChatGPT. <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener">Подивитися ліміт</a></p>
+      <p class="hint" id="planSmall"></p>
+      <div class="row"><button class="btn primary" type="submit">Грати</button><button id="planOut" class="btn ghost" type="button">Вийти з ChatGPT</button></div>
+    </div>
+  </form>
+  <button id="planOther" class="link" type="button" hidden>Інший акаунт ChatGPT</button>
   <button id="local" class="mode" type="button"><b>Грати на своїй моделі</b><small>Безкоштовно, на цьому комп'ютері: PolyStrata, llama.cpp та інші з OpenAI API.</small></button>
   <form id="localForm" hidden>
     <label for="address">Адреса локальної моделі</label>

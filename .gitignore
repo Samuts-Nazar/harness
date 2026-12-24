@@ -14,5 +14,9 @@ __pycache__/
 experiments/results/
 experiments/*/results/
 /campaigns
+# the window app's settings and the ChatGPT sign-in
+/app.json
+/chatgpt.json
+/.chatgpt-*
 .claude/worktrees/
 .superpowers/

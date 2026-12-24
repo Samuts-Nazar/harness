@@ -16,6 +16,9 @@ Actions > Windows app > the latest run > Artifacts > Harness-Setup.
     run.bat -m pytest                          tests
     run.bat <anything Python takes>            instead of `nix develop --command python <...>` below
 
+The start screen also offers a local model (`docs/local-llm.md`) and the player's ChatGPT plan
+(`docs/chatgpt.md`).
+
 In PowerShell write `.\start.bat`, `.\run.bat`. Elsewhere: `python -m venv .venv`, then
 `pip install -r requirements.txt`.
 
@@ -118,6 +121,7 @@ numbers against the world profile and the verdict: `reports/dialogue/SUMMARY.md`
   interruption (live and retroactive), `enter_scene`, `apply_state_change`, `rollback`.
 - `policy.py` — price-based model policy, defaults, fallbacks and spend cap. `retry.py` — backoff.
   `settings.py` — output/record language, NPC rejection threshold. `providers.py` — OpenRouter and scripted fake.
+  `chatgpt.py` — Sign in with ChatGPT and the Responses API on the player's plan.
 - `streaming.py` — word-paced delivery with a cut position. `agents.py` — promotion, intents,
   off-screen hook (stub).
 

@@ -12,11 +12,12 @@ from harness.judge import (
     DecisionJudge, EscalatingJudge, FakeJudge, FallbackJudge, LLMJudge,
     fake_needs_narration,
 )
+from harness.chatgpt import PREFIX, Account, ChatGPTProvider, Routed
 from harness.director import EXCHANGE_HEADER, NOBODY, PLAYER_FLOOR
 from harness.npcgen import PORTRAIT_PREFIX
 from harness.pipeline import ModelConfig
 from harness.policy import DEFAULT_JUDGE_FIRST, FALLBACKS, Spend
-from harness.providers import LOCAL_URL, LocalProvider, Messages, OpenRouterProvider
+from harness.providers import LOCAL_URL, LocalProvider, Messages, OpenRouterProvider, ProviderError
 
 from .campaigns import Stack
 
@@ -247,6 +248,33 @@ def live_stack(budget: float = 0.25, writer: str | None = None) -> Stack:
                           DecisionJudge(key, FALLBACKS["judge_first"], spend=spend))
     judge = EscalatingJudge(first, LLMJudge(provider, models.judge, models.judge_fallback))
     return Stack(provider, judge, models, spend, live=True)
+
+
+def chatgpt_stack(account: Account, budget: float = 0.25, writer: str | None = None) -> Stack:
+    """The player's ChatGPT plan writes everything the player reads. The small judgments and the
+    extraction go to the cheap OpenRouter models when there is a key (they are many, and the plan has
+    a limit); without a key they stay on the plan too, on its small model.
+
+    No fallback from the plan to a paid model, and no fast-lane timeout: an abandoned call would be
+    paid from the plan as well."""
+    from dotenv import load_dotenv
+
+    load_dotenv()
+    try:
+        catalog = account.models()
+    except ProviderError as e:
+        raise SystemExit(getattr(e, "told", "") or "ChatGPT зараз не відповідає. Спробуйте пізніше.") from None
+    slugs = [m["slug"] for m in catalog]
+    w = PREFIX + (writer if writer in slugs else slugs[0])
+    plan = ChatGPTProvider(account, efforts={m["slug"]: m["efforts"] for m in catalog})
+    if os.environ.get("OPENROUTER_API_KEY"):
+        s = live_stack(budget)
+        return replace(s, provider=Routed(plan, s.provider), fast_timeout=None, models=replace(
+            s.models, narrator=w, npc=w, assistant=w, narrator_fallback=None, npc_fallback=None,
+            assistant_fallback=None))
+    small = next((PREFIX + x for x in slugs if re.search(r"luna|mini|nano", x)), w)
+    return Stack(plan, LLMJudge(plan, small), ModelConfig(w, w, small, small, assistant=w, reader=small),
+                 plan.spend, live=True, fast_timeout=None, local=True)
 
 
 LOCAL_MODEL = "gemma-local"  # the server's --alias (docs/local-llm.md)

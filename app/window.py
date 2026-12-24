@@ -14,6 +14,7 @@ import socket
 import sys
 import threading
 import time
+import webbrowser
 from pathlib import Path
 from typing import Any
 
@@ -44,6 +45,9 @@ from starlette.requests import Request  # noqa: E402
 from starlette.responses import FileResponse, JSONResponse  # noqa: E402
 from starlette.routing import Mount, Route  # noqa: E402
 from starlette.staticfiles import StaticFiles  # noqa: E402
+
+from harness.chatgpt import Account, Login  # noqa: E402
+from harness.providers import ProviderError  # noqa: E402
 
 from .__main__ import make_game, parse_args  # noqa: E402
 from .server import STATIC, create_app, json_object  # noqa: E402
@@ -96,14 +100,19 @@ class Shell:
     """The start screen until a game is chosen, then the game's own app."""
 
     def __init__(self, folder: Path, *, check: Any = check_key, build: Any = make_game, find: Any = find_local,
-                 show: Any = lambda: None) -> None:
+                 show: Any = lambda: None, account: Account | None = None, browse: Any = webbrowser.open) -> None:
         self.folder, self.check, self.build, self.find, self.show = folder, check, build, find, show
+        self.account = account or Account(folder / "chatgpt.json")
+        self.browse = browse
+        self.login: Login | None = None  # the sign-in now open in the browser
+        self.login_error = ""
         self.game: Any = None
         self.app: Any = None
         self.lock = threading.Lock()
         self.first = Starlette(routes=[
             Route("/", self.page), Route("/app/status", self.status),
             Route("/app/start", self.start, methods=["POST"]),
+            Route("/app/chatgpt", self.chatgpt, methods=["POST"]),
             Route("/app/show", self.raise_window, methods=["POST"]),
             Mount("/static", StaticFiles(directory=STATIC))])
 
@@ -131,7 +140,7 @@ class Shell:
         got = got if isinstance(got, dict) else {}
         return {"budget": got["budget"] if got.get("budget") in BUDGETS else 1.0,
                 "writer": got["writer"] if got.get("writer") in dict(WRITERS) else WRITERS[0][0],
-                "local": str(got.get("local") or LOCAL)}
+                "local": str(got.get("local") or LOCAL), "plan": str(got.get("plan") or "")}
 
     def campaigns(self, mode: str) -> Path:
         """Trial games stay apart: scripted answers must not end up in a real campaign."""
@@ -143,6 +152,7 @@ class Shell:
 
     async def status(self, _: Request) -> JSONResponse:
         return JSONResponse({"key": bool(self.key()), **self.saved(), "writers": WRITERS,
+                             "chatgpt": self.account.signed_in,
                              **{m: (self.campaigns(m) / "current.txt").exists() for m in ("live", "demo")}})
 
     async def raise_window(self, request: Request) -> JSONResponse:
@@ -158,15 +168,54 @@ class Shell:
         body = await json_object(request) or {}
         mode, budget = body.get("mode"), body.get("budget")
         writer = body.get("writer") or WRITERS[0][0]
-        if mode not in ("live", "local", "demo") or budget not in BUDGETS or writer not in dict(WRITERS):
+        if mode not in ("live", "local", "demo", "chatgpt") or budget not in BUDGETS or writer not in dict(WRITERS):
             return JSONResponse({"error": "Незрозумілий запит."}, status_code=400)
         error, about_key = await run_in_threadpool(self.open, mode, str(body.get("key") or ""), float(budget),
-                                                   writer, str(body.get("local") or LOCAL))
+                                                   writer, str(body.get("local") or LOCAL), str(body.get("plan") or ""))
         if error:
             return JSONResponse({"error": error, "key": about_key}, status_code=400)
         return JSONResponse({"ok": True})
 
-    def open(self, mode: str, key: str, budget: float, writer: str, local: str) -> tuple[str | None, bool]:
+    async def chatgpt(self, request: Request) -> JSONResponse:
+        """The ChatGPT account: login (`fresh`: another account), cancel, out, models; else how it stands."""
+        if request.headers.get("x-harness") != "1":
+            return JSONResponse({"error": "Запит не з вікна гри."}, status_code=403)
+        body = await json_object(request) or {}
+        return JSONResponse(await run_in_threadpool(self.account_do, body.get("do"), bool(body.get("fresh"))))
+
+    def account_do(self, do: Any, fresh: bool = False) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        if do == "login":
+            self.account_do("cancel")
+            self.login_error = ""
+            login = self.login = Login(self.account, fresh=fresh)
+            threading.Thread(target=self.finish, args=(login,), daemon=True).start()
+            if not self.browse(login.url):
+                self.account_do("cancel")
+                self.login_error = "Не вдалося відкрити браузер."
+        elif do == "cancel" and self.login is not None:
+            login, self.login = self.login, None
+            login.cancel()
+        elif do == "out" and not self.account.sign_out():
+            out["note"] = ("Вхід із цього комп'ютера прибрано, але OpenAI цього не підтвердила. "
+                           "За потреби відключіть гру в налаштуваннях ChatGPT.")
+        elif do == "models" and self.account.signed_in:
+            try:
+                out["models"] = [[m["slug"], m["name"]] for m in self.account.models()]
+            except ProviderError as e:
+                self.login_error = getattr(e, "told", "") or "ChatGPT зараз не відповідає. Спробуйте пізніше."
+        out.update(waiting=self.login is not None, signed=self.account.signed_in, email=self.account.email,
+                   known=bool(self.account.data.get("client_id")), error=self.login_error)
+        self.login_error = ""
+        return out
+
+    def finish(self, login: Login) -> None:
+        wrong = login.wait()
+        if self.login is login:  # not cancelled meanwhile
+            self.login_error, self.login = wrong or "", None
+
+    def open(self, mode: str, key: str, budget: float, writer: str, local: str,
+             plan: str = "") -> tuple[str | None, bool]:
         """(what went wrong or None, whether it is about the key)"""
         with self.lock:
             if self.app is not None:
@@ -187,10 +236,18 @@ class Shell:
                 if isinstance(got, str):
                     return got, False
                 args += ["--local", "--local-url", got[0], "--local-model", got[1]]
+            elif mode == "chatgpt":
+                if not self.account.signed_in:
+                    return "Спершу увійдіть у ChatGPT.", False
+                key = self.key()  # it pays for the small checks; a bad one leaves them to the plan
+                os.environ[KEY] = key if key and not self.check(key) else ""
+                args += ["--chatgpt", "--writer", plan]
             try:
                 (self.folder / "app.json").write_text(json.dumps(
-                    {"budget": budget, "writer": writer, "local": local}), encoding="utf-8")
-                self.game = self.build(parse_args(args))
+                    {"budget": budget, "writer": writer, "local": local, "plan": plan}), encoding="utf-8")
+                a = parse_args(args)
+                a.account = self.account
+                self.game = self.build(a)
             except SystemExit as e:  # a readable message: a damaged save
                 return str(e), False
             except Exception as e:  # noqa: BLE001 - the window must say something

@@ -93,7 +93,7 @@ class Stack:
     # seconds a narrator or NPC call may take before it is retried (Engine.fast_timeout); a local
     # model with a long prompt needs much more than the hosted ones
     fast_timeout: float | None = FAST_TIMEOUT_S
-    local: bool = False  # everything on a local server: no network at all (no hosted embedder)
+    local: bool = False  # nothing goes to OpenRouter, so no hosted embedder either
 
 
 class Recorder:

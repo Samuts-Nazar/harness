@@ -65,6 +65,11 @@ def clock(t: int) -> str:
 
 def explain(e: BaseException) -> str:
     """A short player-facing message; never includes keys or long bodies."""
+    cause: BaseException | None = e
+    while cause is not None:  # words meant for the player, also under a JudgeError
+        if told := getattr(cause, "told", ""):
+            return str(told)
+        cause = cause.__cause__
     name = type(e).__name__
     status = getattr(getattr(e, "response", None), "status_code", None)
     if status:

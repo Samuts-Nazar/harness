@@ -5,6 +5,7 @@ no network, no cost:  python -m app --local [--local-url URL] [--local-model NAM
 from __future__ import annotations
 
 import argparse
+import os
 import socket
 import sys
 import threading
@@ -13,6 +14,7 @@ from pathlib import Path
 
 import uvicorn
 
+from harness.chatgpt import Account
 from harness.db import UnreadableCampaign
 from harness.providers import LOCAL_URL
 
@@ -20,7 +22,7 @@ from . import campaigns
 from .campaigns import CAMPAIGNS, open_campaign
 from .game import Game
 from .server import create_app
-from .stacks import LOCAL_MODEL, LOCAL_TIMEOUT_S, fake_stack, live_stack, local_stack
+from .stacks import LOCAL_MODEL, LOCAL_TIMEOUT_S, chatgpt_stack, fake_stack, live_stack, local_stack
 
 
 def lan_address() -> str:
@@ -40,6 +42,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     mode.add_argument("--live", action="store_true", help="real cheap models over OpenRouter (costs money)")
     mode.add_argument("--local", action="store_true",
                       help="every role on a local OpenAI-compatible server (docs/local-llm.md)")
+    mode.add_argument("--chatgpt", action="store_true",
+                      help="your ChatGPT plan writes the story (sign in once in the window: python -m app.window)")
     ap.add_argument("--local-url", default=LOCAL_URL, help=f"chat completions URL (default {LOCAL_URL})")
     ap.add_argument("--local-model", default=LOCAL_MODEL,
                     help=f"model name the server answers to (default {LOCAL_MODEL})")
@@ -58,17 +62,25 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--dialogue", choices=("living", "classic"), default="living",
                     help="living: multi-line NPC exchanges, optional narration (default); "
                          "classic: the old director (for A/B generation)")
-    ap.add_argument("--writer", default=None, help="with --live: the OpenRouter model that writes the "
-                    "narration and the characters (default: harness/policy.py)")
+    ap.add_argument("--writer", default=None, help="with --live or --chatgpt: the model that writes the "
+                    "narration and the characters (default: harness/policy.py; the plan's first)")
     ap.add_argument("--budget", type=float, default=1.0, help="USD cap for a live session")
     a = ap.parse_args(argv)
     if not a.local and (a.local_url != LOCAL_URL or a.local_model != LOCAL_MODEL
                         or a.local_timeout is not None):
         ap.error("--local-url, --local-model and --local-timeout need --local")
+    a.account = None  # the window gives its own open one
     return a
 
 
+def account_file() -> Path:
+    """Where the ChatGPT sign-in is kept: the folder of the window app."""
+    return Path(os.environ.get("HARNESS_HOME") or Path(__file__).resolve().parent.parent) / "chatgpt.json"
+
+
 def make_stack(a: argparse.Namespace) -> campaigns.Stack:
+    if a.chatgpt:
+        return chatgpt_stack(a.account or Account(account_file()), a.budget, a.writer)
     if a.local:
         return local_stack(a.local_url, a.local_model, timeout=a.local_timeout or LOCAL_TIMEOUT_S)
     return live_stack(a.budget, a.writer) if a.live else fake_stack()
@@ -107,6 +119,7 @@ def main(argv: list[str] | None = None) -> None:
 
     game = make_game(a)
     label = ("LIVE (spends money, cap $%.2f)" % a.budget if a.live else
+             "ChatGPT plan" if a.chatgpt else
              f"LOCAL ({a.local_model} at {a.local_url})" if a.local else "offline fake")
     print(f"[mode: {label}]")
     here = "127.0.0.1" if a.host == "0.0.0.0" else a.host
