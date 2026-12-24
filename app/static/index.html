@@ -2,25 +2,39 @@
 <html lang="uk">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#231d18">
+<meta name="theme-color" content="#1c1916">
 <title>Harness</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:ital,wght@0,400;0,700;1,400&subset=cyrillic&display=swap">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/static/fonts.css">
+<link rel="stylesheet" href="/static/icons.css">
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body data-phase="loading">
 <div id="app">
   <header class="top">
-    <p class="where"><span id="sceneTitle">…</span><span id="clock"></span></p>
+    <!-- the sky over the place: its light follows the game's own clock (app.js, drawSky) -->
+    <svg id="sky" viewBox="0 18 400 104" preserveAspectRatio="xMaxYMax slice" aria-hidden="true" focusable="false">
+      <defs><linearGradient id="skyFill" x1="0" y1="0" x2="0" y2="1">
+        <stop id="skyA" offset="0"/><stop id="skyB" offset=".55"/><stop id="skyC" offset=".92"/>
+      </linearGradient></defs>
+      <rect width="400" height="130" fill="url(#skyFill)"/>
+      <g id="stars" fill="#f3ead6"><circle cx="196" cy="22" r=".8"/><circle cx="224" cy="44" r=".6"/><circle cx="238" cy="14" r="1"/><circle cx="262" cy="33" r=".7"/><circle cx="281" cy="11" r=".6"/><circle cx="297" cy="48" r=".8"/><circle cx="318" cy="20" r="1"/><circle cx="337" cy="39" r=".6"/><circle cx="352" cy="12" r=".8"/><circle cx="374" cy="29" r=".9"/><circle cx="389" cy="52" r=".6"/><circle cx="170" cy="36" r=".6"/></g>
+      <circle id="orb" r="9"/>
+      <path id="ridgeA" d="M0 92 40 80 78 88 118 70 150 80 190 62 226 78 262 60 300 74 332 58 366 72 400 62V130H0Z"/>
+      <path id="ridgeB" d="M0 104 50 96 96 102 150 90 204 100 250 88 300 98 350 86 400 94V130H0Z"/>
+      <path id="ridgeC" d="M0 118 80 112 170 114 228 110v-6l7-6 7 6v4l10-1v-9l9-8 9 8v8l12-1v-20l5-9 5 9v20l9 0v-7l8-7 8 7v7l16 1v-10l10-8 10 8v11L400 113V130H0Z"/>
+      <g id="lights" fill="#f0c27a"><rect x="233.500" y="103" width="2.500" height="3"/><rect x="259.500" y="101" width="2.500" height="3.500"/><rect x="285.700" y="86" width="2.200" height="3.500"/><rect x="311" y="102" width="2.500" height="3"/><rect x="345" y="102" width="2.500" height="3.500"/></g>
+    </svg>
+    <button id="btnWhere" class="where" type="button" aria-haspopup="dialog">
+      <span id="sceneTitle">…</span><span id="clock"></span>
+    </button>
     <div id="legend" class="legend" data-open="true" hidden>
+      <div id="legendList" class="lglist" role="group" aria-label="Хто поруч"></div>
       <button id="btnLegend" class="lgtoggle" type="button" aria-expanded="true" aria-controls="legendList"
-        aria-label="Хто є хто: сховати чи показати"><span class="open-only">▴ сховати</span><span class="closed-only" aria-hidden="true">▾</span></button>
-      <div id="legendList" class="lglist"></div>
+        aria-label="Імена присутніх: сховати чи показати"><i class="i i-chevron"></i></button>
     </div>
-    <button id="btnMenu" class="ic menu" type="button" aria-label="Меню" aria-haspopup="dialog">☰</button>
   </header>
 
   <main id="feed" class="page" role="log" aria-live="polite" aria-busy="false"></main>
@@ -28,37 +42,42 @@
   <div id="errbar" role="alert" hidden></div>
 
   <footer id="dock">
+    <button id="btnDown" class="newest" type="button" hidden><i class="i i-newest"></i>До останнього</button>
     <div id="sugg" class="sugg" role="group" aria-label="Варіанти дій" hidden></div>
-    <button id="btnSkip" class="hint" type="button" hidden>торкніться тексту — показати одразу</button>
-    <p id="busyText" class="hint" hidden>Світ думає…</p>
+    <button id="btnSkip" class="hint" type="button" hidden>Торкніться тексту, щоб показати все одразу</button>
+    <p id="busyText" class="hint" hidden><i class="drop"></i>Світ думає</p>
     <form id="composer" autocomplete="off">
-      <span class="slot">
-        <button id="btnIdea" class="ic" type="button" aria-label="Ще варіанти дій" title="Ще варіанти дій">💡</button>
-        <button id="btnInterrupt" class="ic live" type="button" aria-label="Перебити" title="Перебити" hidden>✋</button>
-      </span>
-      <textarea id="input" rows="1" placeholder="Що скажете чи зробите…" enterkeyhint="send" aria-label="Ваш хід"></textarea>
-      <button id="btnSend" class="ic send" type="submit" aria-label="Надіслати" title="Надіслати" disabled>✒</button>
+      <div class="field">
+        <span class="slot">
+          <button id="btnIdea" class="ic" type="button" aria-label="Ще варіанти дій" title="Ще варіанти дій"><i class="i i-idea"></i></button>
+          <button id="btnAction" class="ic" type="button" aria-label="Позначити як дію" title="Позначити як дію (у зірочках)" hidden><i class="i i-action"></i></button>
+          <button id="btnInterrupt" class="ic live" type="button" aria-label="Перебити" title="Перебити" hidden><i class="i i-stop"></i></button>
+        </span>
+        <textarea id="input" rows="1" placeholder="Що скажете чи зробите" enterkeyhint="send" aria-label="Ваш хід"></textarea>
+        <button id="btnSend" class="ic send" type="submit" aria-label="Надіслати" title="Надіслати" disabled><i class="i i-send"></i></button>
+      </div>
+      <button id="btnMenu" class="ic menu" type="button" aria-label="Меню" aria-haspopup="dialog"><i class="i i-menu"></i></button>
     </form>
   </footer>
 
   <section id="finale" class="overlay" hidden aria-label="Хроніка">
-    <header><div><b>Кінець кампанії</b><small>Персонаж загинув. Це тільки для читання.</small></div></header>
-    <div id="finaleBody"></div>
-    <button class="btn wide" id="btnNewFinale" type="button">Почати нову гру</button>
+    <header class="ng-col"><div><h2>Кінець кампанії</h2><small>Персонаж загинув. Історію можна лише перечитати.</small></div></header>
+    <div id="finaleBody" class="ng-col"></div>
+    <div class="ng-col"><button class="btn primary wide" id="btnNewFinale" type="button">Почати нову гру</button></div>
   </section>
 
   <section id="newGame" class="overlay newgame" hidden aria-labelledby="newGameHead">
-    <header><h2 id="newGameHead" tabindex="-1">Нова гра з файлу</h2><button id="newGameClose" class="ic" type="button" aria-label="Закрити">✕</button></header>
+    <header class="ng-col"><h2 id="newGameHead" tabindex="-1">Нова гра</h2><button id="newGameClose" class="ic" type="button" aria-label="Закрити"><i class="i i-close"></i></button></header>
     <div class="ng-col">
-      <p class="note">Вставте файл гри, який склав для вас ШІ-помічник за інструкцією, або завантажте його. Чого у файлі немає, те вирішить світ.</p>
-      <div id="pkgBundled" class="ng-bundled" hidden>
+            <div id="pkgBundled" class="ng-bundled" hidden>
         <h3 class="ng-label">Готові ігри</h3>
         <ul id="pkgList"></ul>
       </div>
-      <label class="ng-label" for="pkgText">Файл гри (YAML)</label>
+      <label class="ng-label" for="pkgText">Своя гра з файлу</label>
+      <p class="note">Вставте файл (YAML), який склав для вас ШІ-помічник за інструкцією, або завантажте його. Чого у файлі немає, те вирішить світ.</p>
       <textarea id="pkgText" rows="9" spellcheck="false" placeholder="version: 1&#10;world: witcher&#10;player:&#10;  description: …"></textarea>
       <div class="ng-row">
-        <label class="btn ghost" for="pkgFile">📂 Завантажити файл</label>
+        <label class="btn ghost" for="pkgFile"><i class="i i-file"></i>Завантажити файл</label>
         <input id="pkgFile" class="vh" type="file" accept=".yaml,.yml,.txt,text/yaml,text/plain">
         <button id="pkgCheck" class="btn primary" type="button">Перевірити</button>
       </div>
@@ -67,41 +86,72 @@
   </section>
 
   <section id="debugPanel" class="overlay debug" hidden aria-label="Налагодження (debug)">
-    <header><b>Налагодження</b><button id="debugClose" class="ic" type="button" aria-label="Закрити налагодження">✕</button></header>
+    <header><b>Налагодження</b><button id="debugClose" class="ic" type="button" aria-label="Закрити налагодження"><i class="i i-close"></i></button></header>
     <div id="debugBody">Ходу ще не було.</div>
   </section>
+
+  <!-- a laptop keeps the sections open beside the page (app.js, placeSections) -->
+  <aside id="side" aria-label="Персонаж, люди, місця"></aside>
 </div>
 
 <dialog id="sheet" class="sheet" aria-labelledby="sheetHead">
-  <p id="sheetHead" class="sheet-h" tabindex="-1" autofocus></p>
+  <div class="grip" id="sheetGrip"><p id="sheetHead" class="sheet-h" tabindex="-1" autofocus></p></div>
   <div id="sheetBody"></div>
 </dialog>
 
-<dialog id="drawer" class="drawer" aria-label="Меню">
-  <header class="drawer-h"><b id="charName">…</b><button id="drawerClose" class="ic" type="button" aria-label="Закрити меню">✕</button></header>
-  <section class="dsec">
-    <h2>Як ви зараз</h2>
-    <div id="chips"></div>
-    <p id="prose"></p>
-    <p class="note"><i class="cdot on"></i> видно іншим <i class="cdot"></i> знаєте лише ви</p>
-  </section>
-  <section class="dsec" id="peopleSec">
-    <h2>👥 Хто тут і що я про них знаю</h2>
-    <div id="people"></div>
-  </section>
-  <section class="dsec" id="placesSec" hidden>
-    <h2>🗺 Куди можна піти</h2>
-    <ul id="places"></ul>
-    <p class="note" id="placesNone" hidden>На карті немає позначених переходів з цього місця. Просто напишіть, куди йдете: «іду до …».</p>
-    <p class="note">Щоб піти, просто напишіть про це: «іду на ринок».</p>
-  </section>
-  <section class="dsec acts">
-    <button id="btnDrawerSkip" class="opt" type="button" hidden>⏩ Показати текст одразу</button>
-    <button id="btnNames" class="opt" type="button" aria-pressed="true">🏷 Імена мовців: так</button>
-    <button id="btnDebug" class="opt" type="button" aria-pressed="false">⚙ Налагодження</button>
-    <button id="btnNewGame" class="opt" type="button">📜 Нова гра з файлу</button>
-    <button id="btnNew" class="opt danger" type="button">Почати гру спочатку</button>
-  </section>
+<!-- the menu: a stack that grows out of the corner button; a card of it becomes the sheet -->
+<dialog id="drawer" class="pop" aria-label="Меню">
+  <div id="stack" class="stack">
+    <button class="card" type="button" data-open="me"><span class="card-t">Як ви зараз</span><span class="card-s" id="cardMe"></span><i class="i i-me"></i></button>
+    <button class="card" type="button" data-open="people"><span class="card-t">Люди</span><span class="card-s" id="cardPeople"></span><i class="i i-people"></i></button>
+    <button class="card" type="button" data-open="places"><span class="card-t">Куди піти</span><span class="card-s" id="cardPlaces"></span><i class="i i-places"></i></button>
+    <div class="tiles">
+      <button class="tile" type="button" data-open="text"><i class="i i-text"></i><span>Текст</span></button>
+      <button class="tile" type="button" id="btnNewGame"><i class="i i-games"></i><span>Нова гра</span></button>
+      <button class="tile" type="button" data-open="more"><i class="i i-more"></i><span>Ще</span></button>
+      <button class="tile" type="button" id="drawerClose" aria-label="Закрити меню"><i class="i i-close"></i><span>Закрити</span></button>
+    </div>
+  </div>
+  <div id="psheet" class="psheet" role="group" aria-labelledby="psheetHead" inert>
+    <header class="grip" id="psheetGrip">
+      <button id="psheetBack" class="ic" type="button" aria-label="Назад до меню"><i class="i i-back"></i></button>
+      <h2 id="psheetHead" tabindex="-1"></h2>
+      <button id="psheetClose" class="ic" type="button" aria-label="Закрити"><i class="i i-close"></i></button>
+    </header>
+    <div id="sections">
+      <section class="dsec" id="secMe" data-title="Як ви зараз">
+        <h2 id="charName">…</h2>
+        <div id="chips"></div>
+        <p id="prose"></p>
+        <p class="note legend-note"><i class="i i-eye"></i>видно іншим<i class="i i-hidden"></i>знаєте лише ви</p>
+      </section>
+      <section class="dsec" id="secPeople" data-title="Люди">
+        <h2>Люди</h2>
+        <div id="people"></div>
+      </section>
+      <section class="dsec" id="secPlaces" data-title="Куди піти">
+        <h2>Куди піти</h2>
+        <ul id="places"></ul>
+        <p class="note" id="placesNone" hidden>На карті немає позначених переходів з цього місця. Просто напишіть, куди йдете: «іду до …».</p>
+      </section>
+      <section class="dsec" id="secText" data-title="Текст">
+        <h2>Текст</h2>
+        <div id="sizes" class="sizes" role="group" aria-label="Розмір тексту"></div>
+        <button id="btnNames" class="opt switch" type="button" aria-pressed="true"><i class="i i-names"></i><span>Імена біля реплік</span><b class="knob"></b></button>
+      </section>
+      <section class="dsec" id="secMore" data-title="Ще">
+        <h2>Гра</h2>
+        <button id="btnNewGame2" class="opt side-only" type="button"><i class="i i-games"></i><span>Нова гра</span></button>
+        <button id="btnNew" class="opt" type="button" aria-expanded="false"><i class="i i-restart"></i><span>Почати цю гру спочатку</span></button>
+        <div id="newAsk" class="ask" hidden>
+          <p>Поточна пригода залишиться на диску, але гра почнеться з першої сцени.</p>
+          <button id="btnNewYes" class="btn danger" type="button">Почати спочатку</button>
+          <button id="btnNewNo" class="btn ghost" type="button">Скасувати</button>
+        </div>
+        <button id="btnDebug" class="opt" type="button" aria-pressed="false"><i class="i i-debug"></i><span>Налагодження</span></button>
+      </section>
+    </div>
+  </div>
 </dialog>
 <script src="/static/app.js"></script>
 </body>

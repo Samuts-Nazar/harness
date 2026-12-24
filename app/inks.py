@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Mapping, Sequence
 
 # Eight inks readable on the dark paper page: each at least 6.5:1 against the page (--paper,
-# #231d18 in style.css) and at least 5:1 on a selected line (--paper3, #3a2e23); a test in
+# #1c1916 in style.css) and at least 5:1 on a selected line (--paper3, #342d27); a test in
 # app/tests/test_app_cast.py recomputes this from style.css.
 PALETTE: tuple[str, ...] = (
     "#e8a87c",  # amber
@@ -71,18 +71,18 @@ class InkBook:
         salt_file = path.with_name("token_salt.txt") if path is not None else None
         if path is not None and path.exists():
             try:
-                self.inks = {str(k): str(v) for k, v in json.loads(path.read_text()).items()}
+                self.inks = {str(k): str(v) for k, v in json.loads(path.read_text(encoding="utf-8")).items()}
             except (OSError, ValueError, AttributeError):  # damaged: inks are assigned anew
                 self.inks = {}
         if salt_file is not None and salt_file.exists():
             try:
-                self.salt = salt_file.read_text().strip()
+                self.salt = salt_file.read_text(encoding="utf-8").strip()
             except (OSError, ValueError):
                 pass
         if not self.salt:
             self.salt = secrets.token_hex(16)
             if salt_file is not None:
-                salt_file.write_text(self.salt)
+                salt_file.write_text(self.salt, encoding="utf-8")
 
     def set(self, tok: str, ink: str) -> None:
         with self.lock:

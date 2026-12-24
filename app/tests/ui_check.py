@@ -2,7 +2,7 @@
 
 Five turns (a living exchange with a gesture, tap to skip, typing to cut in, the small ✋), the
 legend shown and hidden, the ink picker recolouring past lines, suggestions tap-to-insert and 💡,
-the long-press sheet (items on the last NPC line versus an old line), the ☰ drawer, the debug
+the long-press sheet (items on the last NPC line versus an old line), the menu, the debug
 view, and a reload that gives the same paragraphs and colours. Screenshots go to app/screenshots/.
 
     nix develop --command python app/tests/ui_check.py
@@ -10,6 +10,7 @@ view, and a reload that gives the same paragraphs and colours. Screenshots go to
 from __future__ import annotations
 
 import json
+import os
 import pathlib
 import socket
 import sys
@@ -32,6 +33,7 @@ SHOTS = pathlib.Path(__file__).resolve().parents[1] / "screenshots"
 SHOTS.mkdir(exist_ok=True)
 errors: list[str] = []
 
+TOP = {"x": 24, "y": 12}  # the first words of a line, not a box opened under it
 SAY = "p[data-line=say]"
 EXAMPLE = (pathlib.Path(__file__).resolve().parents[2] / "docs" / "game_package_example.yaml"
            ).read_text(encoding="utf-8")
@@ -103,7 +105,7 @@ def page_signature(page):
 def sheet_items(page, sel, i, rates=False):
     """Open the line menu on the i-th paragraph matching `sel` with a right click (desktop) and
     return the actions it offers (the rating items only with `rates`); close it again."""
-    page.locator(sel).nth(i).click(button="right")
+    page.locator(sel).nth(i).click(button="right", position=TOP)
     page.wait_for_selector("#sheet[open]")
     acts = page.eval_on_selector_all("#sheet [data-act]", "ns => ns.map(n => n.dataset.act)")
     page.keyboard.press("Escape")
@@ -144,10 +146,11 @@ def main() -> None:
             errors.append(m.text)
 
     with sync_playwright() as p:
-        browser = p.chromium.launch()
+        browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM") or None)
         ctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2,
                                   is_mobile=True, has_touch=True, locale="uk-UA")
         page = ctx.new_page()
+        page.set_default_timeout(10000)
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.on("console", console)
         page.goto(url)
@@ -185,7 +188,7 @@ def main() -> None:
         page.wait_for_selector("#sugg .sg", timeout=30000)
         assert 2 <= page.locator("#sugg .sg").count() <= 3
         me_before = page.locator(".me").count()
-        chip = page.locator("#sugg .sg").first.inner_text()
+        chip = page.locator("#sugg .sg").first.get_attribute("data-text")
         page.locator("#sugg .sg").first.click()
         assert page.input_value("#input") == chip, (page.input_value("#input"), chip)
         page.wait_for_timeout(400)
@@ -200,7 +203,7 @@ def main() -> None:
         shot(page, "04b-more-suggestions")
 
         # legend: open shows names, collapsed leaves the coloured dots only
-        assert page.is_visible(f"#legend .lg[data-tok='{horst}'] .dot")
+        assert page.is_visible(f"#legend .lg[data-tok='{horst}'] .drop")
         if page.get_attribute("#btnLegend", "aria-expanded") != "true":
             page.click("#btnLegend")
         assert page.is_visible(f"#legend .lg[data-tok='{horst}'] .nm")
@@ -209,7 +212,7 @@ def main() -> None:
         page.click("#btnLegend")
         assert page.get_attribute("#btnLegend", "aria-expanded") == "false"
         assert not page.is_visible(f"#legend .lg[data-tok='{horst}'] .nm")
-        assert page.is_visible(f"#legend .lg[data-tok='{horst}'] .dot")
+        assert page.is_visible(f"#legend .lg[data-tok='{horst}'] .drop")
         shot(page, "04d-legend-collapsed")
         page.click("#btnLegend")
         assert page.is_visible(f"#legend .lg[data-tok='{horst}'] .nm")
@@ -287,7 +290,7 @@ def main() -> None:
             "a gesture knows its event"
 
         # ink: picked from the line menu of an old line; every past line of him changes at once
-        page.locator(hsel).first.click(button="right")
+        page.locator(hsel).first.click(button="right", position=TOP)
         page.click("#sheet [data-act=ink]")
         page.wait_for_selector("#sheet .sw button")
         assert page.locator("#sheet .sw button").count() == 8
@@ -297,7 +300,7 @@ def main() -> None:
                                ".getPropertyValue('--ink-' + t).trim() === c", arg=[horst, new_ink])
         assert color(page, f"{hsel} .q", 0) == rgb(new_ink), "a past line takes the new ink"
         dot = page.evaluate(f"getComputedStyle(document.querySelector(\"#legend .lg[data-tok='{horst}'] "
-                            f".dot\")).backgroundColor")
+                            f".drop\")).backgroundColor")
         assert dot == rgb(new_ink), "the legend follows the ink"
         shot(page, "05d-ink-picker")
         page.keyboard.press("Escape")
@@ -310,9 +313,9 @@ def main() -> None:
         page.locator(".narr").first.click(button="right")
         page.click("#sheet [data-act=rate_up]")
         page.wait_for_selector(".narr[data-rating=up] .rmark")
-        page.locator(hsel).first.click(button="right")
+        page.locator(hsel).first.click(button="right", position=TOP)
         page.wait_for_selector("#sheet[open]")
-        assert "Добре написано" in page.inner_text("#sheet [data-act=rate_up]")
+        assert "Добре" in page.inner_text("#sheet [data-act=rate_up]")
         shot(page, "05d2-rating-in-the-menu")
         page.click("#sheet [data-act=rate_down]")
         page.wait_for_selector(f"{hsel} .askbox textarea")
@@ -325,7 +328,7 @@ def main() -> None:
         page.click(f"{hsel} .askbox .btn.primary")
         page.wait_for_selector(f"{hsel}[data-rating=down] .rmark")
         assert page.locator(f"{hsel} .askbox").count() == 0
-        assert page.inner_text(f"{hsel}[data-rating=down] .rmark").strip() == "👎"
+        assert page.get_attribute(f"{hsel}[data-rating=down] .rmark", "aria-label") == "Погано написано"
         mark_h = page.evaluate("(s) => { const p = document.querySelector(s); "
                                "return p.getBoundingClientRect().height }", f"{hsel}[data-rating=down]")
         # rating again replaces: up, then down (skipping the note) on the narration
@@ -374,21 +377,34 @@ def main() -> None:
         assert page.locator(".cut").count() >= 2, "interrupted line must be marked"
         shot(page, "05g-interrupted")
 
-        # ☰ drawer: the character's state, people (masked), skip, debug
+        # the menu: the stack, then its sections: the character's state, people (masked), places
         page.click("#btnMenu")
-        page.wait_for_selector("#drawer[open]")
+        page.wait_for_selector("#drawer.on")
+        page.wait_for_timeout(500)  # the stack settles
+        shot(page, "06-menu")
+        page.click("[data-open=me]")
+        page.wait_for_timeout(450)
         chips = page.locator("#chips .chip").all_inner_texts()
         assert any("сталевий меч" in c for c in chips), chips
+        shot(page, "06a-character")
+        page.click("#psheetBack")
+        page.click("[data-open=people]")
         page.wait_for_selector(f"#people [data-tok='{horst}']")
+        page.click(f"#people [data-tok='{horst}'] .person-h")
+        page.wait_for_timeout(450)
         people = page.inner_text("#people")
         assert "Горст" not in people and "horst" not in people, "people are masked"
-        assert page.is_visible("#placesNone"), "no places on this map: the drawer says so"
+        no_hscroll(page, "menu")
+        shot(page, "06b-people")
+        page.click("#psheetBack")
+        page.click("[data-open=places]")
+        assert page.is_visible("#placesNone"), "no places on this map: the sheet says so"
         assert "немає позначених" in page.inner_text("#placesNone")
-        no_hscroll(page, "drawer")
-        page.wait_for_timeout(300)  # the drawer's slide-in
-        shot(page, "06-drawer")
+        page.click("#psheetBack")
 
         # speaker names switch: off hides every label (past lines too), the choice survives a reload
+        page.click("[data-open=text]")
+        page.wait_for_timeout(450)
         assert page.get_attribute("#btnNames", "aria-pressed") == "true"
         page.click("#btnNames")
         assert page.get_attribute("#btnNames", "aria-pressed") == "false"
@@ -396,7 +412,10 @@ def main() -> None:
         no_hscroll(page, "names off")
         page.click("#btnNames")
         assert page.locator(".who:visible").count() == page.locator(".who").count(), "back on: all shown"
+        shot(page, "06c-text")
         page.click("#btnNames")  # off again for the reload check below
+        page.click("#psheetBack")
+        page.click("[data-open=more]")
 
         # debug view (from the drawer)
         page.click("#btnDebug")
@@ -428,16 +447,17 @@ def main() -> None:
                                            [len(before), len(after)], ensure_ascii=False)[:2000]
         assert page.locator(".who").count() > 0 and page.locator(".who:visible").count() == 0, "names stay off"
         page.click("#btnMenu")
-        page.wait_for_selector("#drawer[open]")
+        page.click("[data-open=text]")
         assert page.get_attribute("#btnNames", "aria-pressed") == "false"
         page.click("#btnNames")  # on again
         assert page.locator(".who:visible").count() == page.locator(".who").count()
-        page.keyboard.press("Escape")
+        page.click("#psheetClose")
+        page.wait_for_selector("#drawer:not([open])", state="attached")
         no_hscroll(page, "after reload")
         shot(page, "08-after-reload")
 
         # keyboard: focus is visible on the controls
-        page.focus("#btnMenu")
+        page.focus("#btnWhere")
         page.keyboard.press("Tab")
         outline = page.evaluate("getComputedStyle(document.activeElement).outlineStyle")
         assert outline not in ("none", ""), outline
@@ -492,12 +512,17 @@ def main() -> None:
         shot(page, "12-newgame-first-turn")
 
         # laptop: the same page, a wider column
-        desk = browser.new_page(viewport={"width": 1280, "height": 800})
+        desk = browser.new_page(viewport={"width": 1280, "height": 800}, device_scale_factor=2)
         desk.on("pageerror", lambda e: errors.append(str(e)))
         desk.goto(url)
         desk.wait_for_selector(".intro")
+        desk.wait_for_selector("#side .person")
         desk.wait_for_timeout(300)
+        no_hscroll(desk, "laptop")
         shot(desk, "09-laptop")
+        desk.locator(".narr, p[data-line=say]").last.click(button="right")
+        desk.wait_for_timeout(300)
+        shot(desk, "09a-laptop-line-menu")
         browser.close()
 
     server.should_exit = True

@@ -207,7 +207,7 @@ def test_ink_and_placeholder_contrast_on_the_page():
     import re
     from pathlib import Path
 
-    css = (Path(__file__).resolve().parents[1] / "static" / "style.css").read_text()
+    css = (Path(__file__).resolve().parents[1] / "static" / "style.css").read_text(encoding="utf-8")
     var = dict(re.findall(r"--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})", css))
     for ink in PALETTE:
         assert _contrast(ink, var["paper"]) >= 6.5, ink

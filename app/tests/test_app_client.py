@@ -256,7 +256,7 @@ FAIL_FETCH = ("fetch = () => Promise.resolve({ ok: false, "
 
 @pytest.mark.skipif(NODE is None, reason="node is not installed")
 def test_model_error_button_is_enabled_again_after_a_failure():
-    """Finding 4: the dialog's button says «Зачекайте…» while it waits and comes back on error."""
+    """Finding 4: the dialog's button says «Зачекайте» while it waits and comes back on error."""
     expr = ("(async () => { " + FAIL_FETCH +
             " const p = lines()[lines().length - 1]; openModelError(p);"
             " const box = p.children[p.children.length - 1];"
@@ -267,7 +267,7 @@ def test_model_error_button_is_enabled_again_after_a_failure():
             " await go.click(); return [seen[0], go.disabled, go.textContent,"
             " document.getElementById('errbar').textContent]; })()")
     got = run({"state": _slow_lane_state(["model_error", "cut"]), "eval": expr})["value"]
-    assert got[0] == [True, "Зачекайте…"]
+    assert got[0] == [True, "Зачекайте"]
     assert got[1] is False and got[2] == "Переписати" and got[3] == "Хід триває."
 
 

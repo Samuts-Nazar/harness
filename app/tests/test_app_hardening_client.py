@@ -37,9 +37,9 @@ def test_a_dropped_connection_is_not_a_script_error():
 
 @node
 def test_a_refused_new_game_says_why():
-    expr = ("(async () => { confirm = () => true; fetch = async () => ({ ok: false,"
+    expr = ("(async () => { fetch = async () => ({ ok: false,"
             " json: async () => ({ error: 'Хід триває.' }) });"
-            " await $('btnNew').click(); return $('errbar').textContent; })()")
+            " await $('btnNewYes').click(); return $('errbar').textContent; })()")
     assert run({"events": [], "eval": expr})["value"] == "Хід триває."
 
 
